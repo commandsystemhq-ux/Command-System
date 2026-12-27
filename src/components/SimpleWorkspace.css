@@ -145,6 +145,17 @@
 .sw-auth input { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); background: var(--card); font: inherit; }
 .sw-auth .primary { border: 0; border-radius: 999px; padding: 11px 20px; color: #04101f; background: var(--accent); font-weight: 600; }
 
+.sw-auth .sw-google {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+  padding: 12px 18px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text); background: var(--card); font-weight: 600; font-size: 14px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .18); transition: border-color .18s ease, box-shadow .18s ease;
+}
+.sw-auth .sw-google:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 212, 255, .14); }
+.sw-auth .sw-google:disabled { opacity: .55; cursor: default; }
+.sw-or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.sw-or::before, .sw-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
 /* ---------- responsive ---------- */
 @media (max-width: 860px) {
   .sw-topbar { grid-template-columns: auto 1fr auto; padding: 0 10px; gap: 6px; }
