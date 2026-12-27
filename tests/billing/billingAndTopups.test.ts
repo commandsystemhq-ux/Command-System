@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { SUBSCRIPTION_PLANS, TOKEN_TOPUP_PACKS } from '../../src/lib/billing/plans'
 import {
   createCreemAdapter,
+  createPolarAdapter,
+  createWhopAdapter,
   getBillingProvider,
   normalizeCreemEvent,
   processCreemWebhook,
   verifyCreemWebhookSignature,
+  verifyStandardWebhookSignature,
   type BillingRpcClient,
 } from '../../src/server/billing/providers'
 import { getTokenPackPrice, reviewManualPayment, submitManualPayment } from '../../src/server/billing/manualPayments'
@@ -141,7 +144,7 @@ describe('platform billing adapters and token top-ups', () => {
     )).rows[0].monthly_token_limit)).toBe(startingLimit + 2_000_000)
   })
 
-  it('builds Creem checkout sessions and fails closed for unwired provider signatures', async () => {
+  it('builds a Creem checkout session with organization and product metadata', async () => {
     let observed: { url: string; init: RequestInit } | undefined
     const adapter = createCreemAdapter({
       apiKey: 'test-api-key',
@@ -169,8 +172,89 @@ describe('platform billing adapters and token top-ups', () => {
       product_id: 'prod-growth',
       metadata: { organization_id: 'org-1', plan_code: 'growth' },
     })
-    expect(() => getBillingProvider('polar').verifyWebhook('{}', 'unverified')).toThrow(/NOT_CONFIGURED/)
-    expect(() => getBillingProvider('whop').normalizeWebhook({})).toThrow(/NOT_CONFIGURED/)
+  })
+
+  it('validates Standard Webhooks signatures and creates Polar and Whop sessions', async () => {
+    const webhookId = 'msg_test-1'
+    const timestamp = String(Math.floor(Date.now() / 1_000))
+    const body = JSON.stringify({
+      id: webhookId,
+      type: 'subscription.active',
+      data: {
+        id: 'sub-1',
+        status: 'active',
+        metadata: { organization_id: 'org-1', plan_code: 'growth' },
+      },
+    })
+    const signingContent = `${webhookId}.${timestamp}.${body}`
+    const polarSecret = Buffer.from('polar-signing-key').toString('base64')
+    const polarSignature = `v1,${createHmac('sha256', Buffer.from('polar-signing-key')).update(signingContent).digest('base64')}`
+    const whopSecret = 'ws_whop-signing-key'
+    const whopSignature = `v1,${createHmac('sha256', whopSecret).update(signingContent).digest('base64')}`
+    const headers = { id: webhookId, timestamp }
+    expect(verifyStandardWebhookSignature(body, { ...headers, signature: polarSignature },
+      `whsec_${polarSecret}`, 'base64')).toBe(true)
+    expect(verifyStandardWebhookSignature(body, { ...headers, signature: whopSignature },
+      whopSecret, 'utf8')).toBe(true)
+    expect(verifyStandardWebhookSignature(body, {
+      id: webhookId,
+      timestamp: String(Number(timestamp) - 1_000),
+      signature: polarSignature,
+    }, `whsec_${polarSecret}`, 'base64')).toBe(false)
+    expect(getBillingProvider('polar').normalizeWebhook(JSON.parse(body))).toMatchObject({
+      provider: 'polar',
+      organizationId: 'org-1',
+      subscriptionId: 'sub-1',
+      subscriptionStatus: 'active',
+    })
+    expect(getBillingProvider('whop').normalizeWebhook(JSON.parse(body)).provider).toBe('whop')
+
+    const previousPolar = process.env.POLAR_GROWTH_PRODUCT_ID
+    const previousWhop = process.env.WHOP_GROWTH_VARIANT_ID
+    process.env.POLAR_GROWTH_PRODUCT_ID = 'polar-product'
+    process.env.WHOP_GROWTH_VARIANT_ID = 'whop-variant'
+    try {
+      const polar = createPolarAdapter({
+        accessToken: 'polar-token',
+        fetcher: async (_input, init) => {
+          expect(new Headers(init?.headers).get('polar-version')).toBe('2026-10')
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            products: ['polar-product'],
+            metadata: { organization_id: 'org-1', plan_code: 'growth' },
+          })
+          return new Response(JSON.stringify({ id: 'polar-checkout', url: 'https://polar.test/checkout' }))
+        },
+      })
+      const whop = createWhopAdapter({
+        apiKey: 'whop-token',
+        accountId: 'biz_1',
+        fetcher: async (_input, init) => {
+          expect(new Headers(init?.headers).get('api-version-date')).toBe('2026-12-23')
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            account_id: 'biz_1',
+            variant_id: 'whop-variant',
+          })
+          return new Response(JSON.stringify({ id: 'whop-checkout', purchase_url: 'https://whop.test/checkout' }))
+        },
+      })
+      const checkoutInput = {
+        organizationId: 'org-1',
+        planCode: 'growth',
+        customerEmail: 'billing@example.test',
+        successUrl: 'https://command.example.test/billing',
+      }
+      await expect(polar.createCheckout(checkoutInput)).resolves.toMatchObject({
+        checkoutUrl: 'https://polar.test/checkout',
+      })
+      await expect(whop.createCheckout(checkoutInput)).resolves.toMatchObject({
+        checkoutUrl: 'https://whop.test/checkout',
+      })
+    } finally {
+      if (previousPolar === undefined) delete process.env.POLAR_GROWTH_PRODUCT_ID
+      else process.env.POLAR_GROWTH_PRODUCT_ID = previousPolar
+      if (previousWhop === undefined) delete process.env.WHOP_GROWTH_VARIANT_ID
+      else process.env.WHOP_GROWTH_VARIANT_ID = previousWhop
+    }
   })
 
   it('submits InstaPay, Payoneer, and bank-transfer requests and applies approved top-ups through RPCs', async () => {

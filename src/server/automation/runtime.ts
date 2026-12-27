@@ -1,5 +1,6 @@
 import { createWhatsAppCloudClient } from '../whatsapp/cloudClient'
 import { transcribeWhatsAppVoiceNote } from '../whatsapp/voiceTranscriber'
+import { generateSmartAgentReply } from '../ai/smartAgent'
 import { hasSupabaseServiceConfiguration, createSupabaseWorkflowStore } from './supabaseStore'
 import { LocalAutomationStore } from './localStore'
 import type { WorkflowDependencies } from './workflowHandlers'
@@ -18,9 +19,13 @@ export function createWorkflowDependencies(
   const cloud = createWhatsAppCloudClient()
   return {
     store,
-    transcribeVoice: (mediaId) => transcribeWhatsAppVoiceNote(mediaId),
+    transcribeVoice: (mediaId, dialect) => transcribeWhatsAppVoiceNote(mediaId, { dialect }),
     sendWhatsAppText: (phoneNumber, text) => cloud.sendText(phoneNumber, text),
     waitForSeconds,
+    async generateAgentReply(input) {
+      const response = await generateSmartAgentReply(input)
+      return response?.text ?? null
+    },
   }
 }
 

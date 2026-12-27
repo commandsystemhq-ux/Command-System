@@ -3,6 +3,7 @@ import type {
   ConversationSnapshot,
   WorkflowStore,
 } from './workflowHandlers'
+import type { AgentName } from '../../lib/agents/squad'
 
 const DEMO_ORG = 'demo-organization'
 const DEMO_CHANNEL = 'demo-whatsapp-channel'
@@ -105,6 +106,10 @@ export class LocalAutomationStore implements WorkflowStore {
 
   async getRules(_organizationId: string, triggerType: string): Promise<AutomationRule[]> {
     return [{ id: `demo-rule-${triggerType}`, actionType: 'append_crm_activity', config: {} }]
+  }
+
+  async getEnabledAgents(): Promise<AgentName[]> {
+    return ['sales', 'support', 'booking', 'followup']
   }
 
   async executeStageAction(input: { rule: AutomationRule; recordId: string }) {

@@ -111,7 +111,7 @@ describe('Auto-debug and five mandatory personas', () => {
 
     runs = 0
     const progressingPlanner: DebugPlanner = {
-      propose: async ({ request, attempt }) => ({
+      propose: async ({ request: _request, attempt }) => ({
         find: `stage-${attempt - 1}`,
         replace: `stage-${attempt}`,
         reason: 'Advance bounded test case',

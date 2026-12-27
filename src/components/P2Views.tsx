@@ -1,5 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { SUBSCRIPTION_PLANS, TOKEN_TOPUP_PACKS } from '../lib/billing/plans'
+import {
+  callP2Api,
+  loadInboxConversations,
+  loadInboxDraft,
+  loadInboxMessages,
+  type InboxConversation,
+  type InboxMessage,
+  type P2Workspace,
+} from '../lib/p2/live'
 import './P2Views.css'
 
 type UiMode = 'shadow' | 'autopilot' | 'human_takeover'
@@ -11,21 +20,156 @@ const INBOX_CONTACTS = [
   { id: 'noura', name: 'نورة سالم', phone: '+966 50 612 8472', score: 24, temperature: 'cold', dialect: 'إنجليزي', agent: 'Support', unread: 0 },
 ] as const
 
+type InboxContact = {
+  id: string
+  name: string
+  phone: string
+  score: number
+  temperature: 'hot' | 'warm' | 'cold'
+  dialect: string
+  agent: string
+  unread: number
+}
+
 const MODE_LABELS: Record<UiMode, string> = {
   shadow: 'Shadow · مراجعة قبل الإرسال',
   autopilot: 'Auto-Pilot · إرسال تلقائي',
   human_takeover: 'Human Takeover · بيد الفريق',
 }
 
-export function UnifiedInboxView({ demo }: { demo: boolean }) {
+export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace: P2Workspace }) {
   const [contactId, setContactId] = useState<string>(INBOX_CONTACTS[0].id)
   const [mode, setMode] = useState<UiMode>('shadow')
   const [draft, setDraft] = useState('أهلًا ريم، المنتج متوفر ويسعدنا مساعدتك في اختيار المقاس المناسب. هل تفضلين الاستلام أم التوصيل؟')
   const [draftStatus, setDraftStatus] = useState<'waiting' | 'approved' | 'dismissed'>('waiting')
   const [takeoverRemainingSeconds, setTakeoverRemainingSeconds] = useState<number | null>(null)
+  const [liveConversations, setLiveConversations] = useState<InboxConversation[]>([])
+  const [liveMessages, setLiveMessages] = useState<InboxMessage[]>([])
+  const [liveMessagesConversationId, setLiveMessagesConversationId] = useState('')
+  const [liveDraft, setLiveDraft] = useState<{ id: string; content: string } | null>(null)
+  const [liveDraftConversationId, setLiveDraftConversationId] = useState('')
+  const [liveError, setLiveError] = useState('')
+  const [composerText, setComposerText] = useState('')
+  const [sending, setSending] = useState(false)
   const takeoverActive = takeoverRemainingSeconds !== null && takeoverRemainingSeconds > 0
+  const contacts: InboxContact[] = demo
+    ? INBOX_CONTACTS.map((item) => ({ ...item }))
+    : liveConversations.map((conversation) => ({
+      id: conversation.id,
+      name: conversation.contact_name ?? conversation.external_contact_id,
+      phone: conversation.external_contact_id,
+      score: conversation.lead_score,
+      temperature: conversation.lead_temperature,
+      dialect: 'غير محدد',
+      agent: 'غير محدد',
+      unread: 0,
+    }))
+  const activeContactId = !demo && liveConversations.length > 0
+    && !liveConversations.some((item) => item.id === contactId)
+    ? liveConversations[0].id
+    : contactId
+  const selectedConversation = liveConversations.find((item) => item.id === activeContactId)
+  const selectedConversationId = selectedConversation?.id
   const displayedMode = mode === 'human_takeover' && takeoverRemainingSeconds === 0 ? 'shadow' : mode
-  const contact = INBOX_CONTACTS.find((item) => item.id === contactId) ?? INBOX_CONTACTS[0]
+  const displayedMessages = liveMessagesConversationId === selectedConversation?.id ? liveMessages : []
+  const displayedDraft = liveDraftConversationId === selectedConversation?.id ? liveDraft : null
+  const contact = contacts.find((item) => item.id === activeContactId)
+    ?? (demo ? INBOX_CONTACTS[0] : {
+      id: '',
+      name: 'لا توجد محادثات بعد',
+      phone: '',
+      score: 0,
+      temperature: 'cold' as const,
+      dialect: 'غير محدد',
+      agent: 'غير محدد',
+      unread: 0,
+    })
+
+  useEffect(() => {
+    const client = workspace.client
+    const organizationId = workspace.organizationId
+    if (demo || workspace.status !== 'ready' || !client || !organizationId) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const conversations = await loadInboxConversations(client, organizationId)
+        if (active) {
+          setLiveConversations(conversations)
+          setLiveError('')
+          const selected = conversations.find((item) => item.id === (selectedConversationId ?? contactId))
+          if (selected) setMode(selected.control_mode)
+          setTakeoverRemainingSeconds(selected?.human_takeover_until
+            ? Math.max(0, Math.ceil((new Date(selected.human_takeover_until).getTime() - Date.now()) / 1000))
+            : null)
+        }
+      } catch {
+        if (active) setLiveError('تعذر تحميل المحادثات من Supabase.')
+      }
+    }
+    void refresh()
+    const channel = client.channel(`p2-inbox:${organizationId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'conversations',
+        filter: `organization_id=eq.${organizationId}`,
+      }, () => { void refresh() })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'messages',
+        filter: `organization_id=eq.${organizationId}`,
+      }, () => {
+        void refresh()
+        if (selectedConversationId) {
+          void loadInboxMessages(client, organizationId, selectedConversationId)
+            .then((messages) => {
+              if (active) {
+                setLiveMessages(messages)
+                setLiveMessagesConversationId(selectedConversationId)
+              }
+            })
+            .catch(() => { if (active) setLiveError('تعذر تحديث الرسائل.') })
+          void loadInboxDraft(client, organizationId, selectedConversationId)
+            .then((nextDraft) => {
+              if (active) {
+                setLiveDraft(nextDraft)
+                setLiveDraftConversationId(selectedConversationId)
+              }
+            })
+            .catch(() => { if (active) setLiveError('تعذر تحديث المسودة.') })
+        }
+      }).subscribe()
+    return () => {
+      active = false
+      void client.removeChannel(channel)
+    }
+  }, [demo, workspace.status, workspace.client, workspace.organizationId, selectedConversationId, contactId])
+
+  useEffect(() => {
+    if (demo || workspace.status !== 'ready' || !workspace.client || !workspace.organizationId || !selectedConversationId) {
+      return
+    }
+    let active = true
+    void loadInboxMessages(workspace.client, workspace.organizationId, selectedConversationId)
+      .then((messages) => {
+        if (active) {
+          setLiveMessages(messages)
+          setLiveMessagesConversationId(selectedConversationId)
+        }
+      })
+      .catch(() => { if (active) setLiveError('تعذر تحميل الرسائل.') })
+    void loadInboxDraft(workspace.client, workspace.organizationId, selectedConversationId)
+      .then((nextDraft) => {
+        if (active) {
+          setLiveDraft(nextDraft)
+          setLiveDraftConversationId(selectedConversationId)
+          if (nextDraft) setDraft(nextDraft.content)
+        }
+      })
+      .catch(() => { if (active) setLiveError('تعذر تحميل المسودة.') })
+    return () => { active = false }
+  }, [demo, workspace.status, workspace.client, workspace.organizationId, selectedConversationId])
 
   useEffect(() => {
     if (!takeoverActive) return
@@ -37,25 +181,106 @@ export function UnifiedInboxView({ demo }: { demo: boolean }) {
   }, [takeoverActive])
 
   const changeMode = (nextMode: UiMode) => {
-    setMode(nextMode)
-    setTakeoverRemainingSeconds(nextMode === 'human_takeover' ? 30 * 60 : null)
+    void (async () => {
+      if (!demo) {
+        if (workspace.status !== 'ready' || !workspace.client || !workspace.organizationId || !selectedConversation) {
+          setLiveError('سجّل الدخول واختر مؤسسة لتغيير وضع التحكم.')
+          return
+        }
+        const until = nextMode === 'human_takeover'
+          ? new Date(Date.now() + 30 * 60_000).toISOString()
+          : null
+        const { error } = await workspace.client.rpc('switch_conversation_control_mode', {
+          p_org_id: workspace.organizationId,
+          p_conversation_id: selectedConversation.id,
+          p_mode: nextMode,
+          p_human_takeover_until: until,
+        })
+        if (error) {
+          setLiveError('تعذر تحديث وضع التحكم.')
+          return
+        }
+      }
+      setMode(nextMode)
+      setTakeoverRemainingSeconds(nextMode === 'human_takeover' ? 30 * 60 : null)
+      setLiveError('')
+    })()
+  }
+
+  const submitMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (demo) {
+      setComposerText('')
+      setLiveError('تم إرسال الرسالة في المعاينة التجريبية.')
+      return
+    }
+    if (!workspace.accessToken || !workspace.organizationId || !selectedConversation || !composerText.trim()) return
+    setSending(true)
+    try {
+      await callP2Api('/api/inbox/send', workspace.accessToken, {
+        organizationId: workspace.organizationId,
+        conversationId: selectedConversation.id,
+        text: composerText.trim(),
+      })
+      setComposerText('')
+      setLiveError('')
+    } catch {
+      setLiveError('تعذر إرسال الرسالة. تحقق من وضع المحادثة والحدود.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const approveDraft = async () => {
+    if (demo) {
+      setDraftStatus('approved')
+      return
+    }
+    if (!workspace.accessToken || !workspace.organizationId || !selectedConversation || !displayedDraft) return
+    setSending(true)
+    try {
+      await callP2Api('/api/inbox/send', workspace.accessToken, {
+        organizationId: workspace.organizationId,
+        conversationId: selectedConversation.id,
+        draftRunId: displayedDraft.id,
+        text: displayedDraft.content,
+      })
+      setLiveDraft(null)
+      setLiveError('')
+    } catch {
+      setLiveError('تعذر اعتماد المسودة أو إرسالها.')
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
     <div className="p2-screen inbox-screen">
       <div className="p2-screen-heading">
         <div><span className="eyebrow">WHATSAPP CLOUD API</span><h2>صندوق الوارد الموحد</h2></div>
-        <span className={demo ? 'p2-demo-badge' : 'p2-connected-badge'}>{demo ? 'معاينة تجريبية · بيانات محلية' : 'جاهز لإعداد الربط الخادمي'}</span>
+        <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
+          {demo ? 'معاينة تجريبية · بيانات محلية' : workspace.status === 'ready' ? 'متصل · Supabase Realtime' : workspaceLabel(workspace.status)}
+        </span>
       </div>
+      {liveError && <p className="inbox-notice" role="status">{liveError}</p>}
       <div className="inbox-layout">
         <section className="card inbox-contact-list" aria-label="المحادثات">
-          <div className="p2-section-heading"><h3>المحادثات</h3><span>3 نشطة</span></div>
-          {INBOX_CONTACTS.map((item) => (
+          <div className="p2-section-heading"><h3>المحادثات</h3><span>{demo ? '3 نشطة' : `${contacts.length} محادثة`}</span></div>
+          {contacts.map((item) => (
             <button
-              className={`inbox-contact ${contactId === item.id ? 'selected' : ''}`}
+              className={`inbox-contact ${activeContactId === item.id ? 'selected' : ''}`}
               key={item.id}
               onClick={() => {
                 setContactId(item.id)
+                if (!demo) {
+                  const selected = liveConversations.find((conversation) => conversation.id === item.id)
+                  if (selected) {
+                    setMode(selected.control_mode)
+                    setTakeoverRemainingSeconds(selected.human_takeover_until
+                      ? Math.max(0, Math.ceil((new Date(selected.human_takeover_until).getTime() - Date.now()) / 1000))
+                      : null)
+                  }
+                }
                 setDraftStatus('waiting')
                 setDraft(`أهلًا ${item.name}، شكرًا لتواصلك معنا. يسعدنا تقديم المساعدة لك.`)
               }}
@@ -66,6 +291,7 @@ export function UnifiedInboxView({ demo }: { demo: boolean }) {
               {item.unread > 0 && <span className="unread-count">{item.unread}</span>}
             </button>
           ))}
+          {!demo && contacts.length === 0 && <p className="inbox-notice">{workspace.status === 'ready' ? 'لا توجد محادثات بعد.' : workspaceLabel(workspace.status)}</p>}
         </section>
 
         <section className="card inbox-thread">
@@ -75,20 +301,36 @@ export function UnifiedInboxView({ demo }: { demo: boolean }) {
             <span className="dialect-pill">{contact.dialect}</span>
             <span className="agent-pill">{contact.agent}</span>
           </header>
-          {displayedMode === 'human_takeover' && <div className="escalation-banner"><strong>تحتاج هذه المحادثة إلى تدخل بشري</strong><span>تم إيقاف الإرسال الآلي لحماية تجربة العميل.</span></div>}
+          {displayedMode === 'human_takeover' && selectedConversation && <div className="escalation-banner"><strong>تحتاج هذه المحادثة إلى تدخل بشري</strong><span>تم إيقاف الإرسال الآلي لحماية تجربة العميل.</span></div>}
           <div className="thread-messages">
-            <div className="thread-message incoming">هل المنتج متوفر؟ وأحتاج أعرف السعر والتوصيل. <small>10:24</small></div>
-            <div className="thread-message outgoing">أكيد، يسعدنا مساعدتك. <small>10:25 · ✓✓</small></div>
-            <div className="voice-note-card">
-              <div className="p2-section-heading"><strong>رسالة صوتية · 0:08</strong><span>لهجة {contact.dialect}</span></div>
-              <audio controls preload="none" src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=" aria-label="تشغيل رسالة صوتية تجريبية" />
-              <p>التفريغ التجريبي: «أبغى أعرف إذا فيه توصيل للرياض»</p>
-            </div>
-            <div className="thread-message incoming">وبرضه هل فيه توصيل للرياض؟ <small>10:31</small></div>
+            {demo ? (
+              <>
+                <div className="thread-message incoming">هل المنتج متوفر؟ وأحتاج أعرف السعر والتوصيل. <small>10:24</small></div>
+                <div className="thread-message outgoing">أكيد، يسعدنا مساعدتك. <small>10:25 · ✓✓</small></div>
+                <div className="voice-note-card">
+                  <div className="p2-section-heading"><strong>رسالة صوتية · 0:08</strong><span>لهجة {contact.dialect}</span></div>
+                  <audio controls preload="none" src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=" aria-label="تشغيل رسالة صوتية تجريبية" />
+                  <p>التفريغ التجريبي: «أبغى أعرف إذا فيه توصيل للرياض»</p>
+                </div>
+                <div className="thread-message incoming">وبرضه هل فيه توصيل للرياض؟ <small>10:31</small></div>
+              </>
+            ) : displayedMessages.map((message) => {
+              const delivery = message.metadata.delivery_status
+              const tick = delivery === 'read' ? ' · ✓✓ أُقرئت'
+                : delivery === 'delivered' ? ' · ✓✓'
+                  : delivery === 'sent' ? ' · ✓'
+                    : delivery === 'failed' ? ' · تعذر الإرسال'
+                      : ''
+              return <div className={`thread-message ${message.direction}`} key={message.id}>
+                {message.content}<small>{new Date(message.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}{message.direction === 'outbound' ? tick : ''}</small>
+              </div>
+            })}
+            {!demo && workspace.status !== 'ready' && <p className="inbox-notice">{workspaceLabel(workspace.status)}</p>}
+            {!demo && workspace.status === 'ready' && selectedConversation && displayedMessages.length === 0 && <p className="inbox-notice">لا توجد رسائل في هذه المحادثة بعد.</p>}
           </div>
           <div className="thread-controls">
             <label>وضع التحكم
-              <select value={displayedMode} onChange={(event) => changeMode(event.target.value as UiMode)}>
+              <select value={displayedMode} disabled={!demo && !selectedConversation} onChange={(event) => changeMode(event.target.value as UiMode)}>
                 <option value="shadow">Shadow</option>
                 <option value="autopilot">Auto-Pilot</option>
                 <option value="human_takeover">Human Takeover</option>
@@ -97,20 +339,42 @@ export function UnifiedInboxView({ demo }: { demo: boolean }) {
             <span className={`mode-description mode-${displayedMode}`}>{MODE_LABELS[displayedMode]}</span>
             {displayedMode === 'human_takeover' && takeoverRemainingSeconds !== null && <span className="handback-timer">عودة تلقائية خلال {Math.ceil(takeoverRemainingSeconds / 60)} دقيقة</span>}
           </div>
-          {displayedMode === 'shadow' && draftStatus === 'waiting' && (
+          {displayedMode === 'shadow' && (demo ? draftStatus === 'waiting' : Boolean(displayedDraft)) && (
             <div className="draft-box">
               <div className="p2-section-heading"><strong>اقتراح Co-Pilot</strong><span>مراجعة قبل الإرسال</span></div>
-              <textarea value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="تعديل الرد المقترح" />
+              <textarea value={demo ? draft : displayedDraft?.content ?? ''} onChange={(event) => {
+                if (demo) setDraft(event.target.value)
+                else if (displayedDraft) setLiveDraft({ ...displayedDraft, content: event.target.value })
+              }} aria-label="تعديل الرد المقترح" />
               <div className="draft-actions">
-                <button className="primary" onClick={() => setDraftStatus('approved')}>اعتماد وإرسال</button>
-                <button className="secondary-button" onClick={() => setDraft('تم تعديل الرد. يسعدنا تقديم المساعدة.')}>تعديل سريع</button>
-                <button className="dismiss-button" onClick={() => setDraftStatus('dismissed')}>تجاهل</button>
+                <button className="primary" disabled={sending} onClick={() => void approveDraft()}>اعتماد وإرسال</button>
+                <button className="secondary-button" onClick={() => {
+                  if (demo) setDraft('تم تعديل الرد. يسعدنا تقديم المساعدة.')
+                  else if (displayedDraft) setLiveDraft({ ...displayedDraft, content: 'تم تعديل الرد. يسعدنا تقديم المساعدة.' })
+                }}>تعديل سريع</button>
+                <button className="dismiss-button" onClick={() => {
+                  if (demo) setDraftStatus('dismissed')
+                  else if (displayedDraft && workspace.client && workspace.organizationId) {
+                    void workspace.client.rpc('transition_automation_run', {
+                      p_org_id: workspace.organizationId,
+                      p_run_id: displayedDraft.id,
+                      p_status: 'cancelled',
+                      p_result: {},
+                    }).then(({ error }) => {
+                      if (error) setLiveError('تعذر تجاهل المسودة.')
+                      else setLiveDraft(null)
+                    })
+                  }
+                }}>تجاهل</button>
               </div>
             </div>
           )}
-          {draftStatus !== 'waiting' && <p className="inbox-notice">{draftStatus === 'approved' ? 'تم اعتماد الرد وإرساله في المعاينة.' : 'تم تجاهل الرد المقترح.'}</p>}
-          {displayedMode === 'autopilot' && <p className="inbox-notice">الإرسال التلقائي مفعّل لهذه المحادثة التجريبية.</p>}
-          <div className="message-composer"><input placeholder="اكتب رسالة..." aria-label="اكتب رسالة" /><button className="primary">إرسال</button></div>
+          {demo && draftStatus !== 'waiting' && <p className="inbox-notice">{draftStatus === 'approved' ? 'تم اعتماد الرد وإرساله في المعاينة.' : 'تم تجاهل الرد المقترح.'}</p>}
+          {displayedMode === 'autopilot' && <p className="inbox-notice">{demo ? 'الإرسال التلقائي مفعّل لهذه المحادثة التجريبية.' : 'الإرسال التلقائي مفعّل لهذه المحادثة.'}</p>}
+          <form className="message-composer" onSubmit={(event) => void submitMessage(event)}>
+            <input value={composerText} onChange={(event) => setComposerText(event.target.value)} placeholder="اكتب رسالة..." aria-label="اكتب رسالة" />
+            <button className="primary" disabled={sending || !composerText.trim() || (!demo && !selectedConversation)}>إرسال</button>
+          </form>
         </section>
       </div>
     </div>
@@ -134,7 +398,7 @@ const AGENTS = [
   { id: 'followup', name: 'Follow-up', label: 'المتابعة', detail: 'متابعة العملاء وفق مهلة عدم الرد', model: 'Fast' },
 ] as const
 
-export function AgentAutomationView({ demo }: { demo: boolean }) {
+export function AgentAutomationView({ demo, workspace }: { demo: boolean; workspace: P2Workspace }) {
   const [rules, setRules] = useState<RuleToggle[]>(() =>
     INITIAL_RULES.map((rule) => ({ ...rule })))
   const [agents, setAgents] = useState<Record<string, boolean>>({
@@ -142,14 +406,150 @@ export function AgentAutomationView({ demo }: { demo: boolean }) {
   })
   const [waitMinutes, setWaitMinutes] = useState('20')
   const [notice, setNotice] = useState('')
+  const [runs, setRuns] = useState<Array<{ id: string; status: string; detail: string }>>([])
+  const [channelPhone, setChannelPhone] = useState('')
   const webhookUrl = `${window.location.origin}/api/webhooks/whatsapp`
+
+  useEffect(() => {
+    if (demo || workspace.status !== 'ready' || !workspace.client || !workspace.organizationId) return
+    let active = true
+    const load = async () => {
+      const [ruleResult, runResult, channelResult] = await Promise.all([
+        workspace.client!.from('automation_rules')
+          .select('id, name, trigger_type, action_type, config, enabled')
+          .eq('organization_id', workspace.organizationId!),
+        workspace.client!.from('automation_runs')
+          .select('id, status, result, created_at')
+          .eq('organization_id', workspace.organizationId!)
+          .order('created_at', { ascending: false })
+          .limit(6),
+        workspace.client!.from('whatsapp_channels')
+          .select('phone_number, enabled')
+          .eq('organization_id', workspace.organizationId!)
+          .limit(1)
+          .maybeSingle(),
+      ])
+      if (!active) return
+      if (ruleResult.error || runResult.error || channelResult.error) {
+        setNotice('تعذر تحميل إعدادات الأتمتة.')
+        return
+      }
+      const storedRules = ruleResult.data ?? []
+      setRules((current) => current.map((rule) => {
+        const stored = storedRules.find((item) => item.trigger_type === rule.id)
+        return stored ? { ...rule, enabled: stored.enabled } : rule
+      }))
+      const agentRules = storedRules.filter((item) => item.trigger_type === 'agent_config')
+      setAgents((current) => Object.fromEntries(Object.entries(current).map(([agentId, enabled]) => {
+        const stored = agentRules.find((item) => {
+          const config = item.config as Record<string, unknown>
+          return config.agentId === agentId
+        })
+        const config = stored?.config as Record<string, unknown> | undefined
+        return [agentId, typeof config?.enabled === 'boolean' ? config.enabled : enabled]
+      })))
+      const delayRule = storedRules.find((item) => item.trigger_type === 'no_reply')
+      const delaySeconds = (delayRule?.config as Record<string, unknown> | undefined)?.delay_seconds
+      if (typeof delaySeconds === 'number' && Number.isInteger(delaySeconds)) {
+        setWaitMinutes(String(delaySeconds / 60))
+      }
+      setRuns((runResult.data ?? []).map((run) => ({
+        id: run.id,
+        status: run.status,
+        detail: typeof (run.result as Record<string, unknown> | null)?.agent === 'string'
+          ? `توجيه إلى ${(run.result as Record<string, unknown>).agent}`
+          : `تشغيل ${run.status}`,
+      })))
+      setChannelPhone(channelResult.data?.phone_number ?? '')
+    }
+    void load().catch(() => { if (active) setNotice('تعذر تحميل إعدادات الأتمتة.') })
+    return () => { active = false }
+  }, [demo, workspace.status, workspace.client, workspace.organizationId])
+
+  const saveRule = async (rule: RuleToggle, enabled: boolean, configOverride?: Record<string, unknown>) => {
+    if (demo) {
+      setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled } : item))
+      return
+    }
+    if (!workspace.client || !workspace.organizationId || !canManage(workspace)) {
+      setNotice('تحتاج إلى صلاحية مدير لتغيير قواعد التشغيل.')
+      return
+    }
+    const { data: existing, error: lookupError } = await workspace.client
+      .from('automation_rules')
+      .select('id, action_type, config')
+      .eq('organization_id', workspace.organizationId)
+      .eq('trigger_type', rule.id)
+      .limit(1)
+      .maybeSingle()
+    if (lookupError) {
+      setNotice('تعذر تحميل قاعدة التشغيل.')
+      return
+    }
+    const config = configOverride ?? (existing?.config as Record<string, unknown> | undefined) ?? {}
+    const { error } = await workspace.client.rpc('upsert_automation_rule', {
+      p_org_id: workspace.organizationId,
+      p_name: rule.label,
+      p_trigger_type: rule.id,
+      p_action_type: existing?.action_type ?? actionTypeForRule(rule.id),
+      p_config: config,
+      p_rule_id: existing?.id ?? null,
+      p_enabled: enabled,
+    })
+    if (error) {
+      setNotice('تعذر حفظ قاعدة التشغيل.')
+      return
+    }
+    setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled } : item))
+    setNotice('تم حفظ إعداد القاعدة.')
+  }
+
+  const saveAgent = async (agentId: string, enabled: boolean) => {
+    if (demo) {
+      setAgents((current) => ({ ...current, [agentId]: enabled }))
+      return
+    }
+    if (!workspace.client || !workspace.organizationId || !canManage(workspace)) {
+      setNotice('تحتاج إلى صلاحية مدير لتغيير الوكلاء.')
+      return
+    }
+    const { data: existing, error: lookupError } = await workspace.client
+      .from('automation_rules')
+      .select('id')
+      .eq('organization_id', workspace.organizationId)
+      .eq('trigger_type', 'agent_config')
+      .contains('config', { agentId })
+      .limit(1)
+      .maybeSingle()
+    if (lookupError) {
+      setNotice('تعذر تحميل إعداد الوكيل.')
+      return
+    }
+    const { error } = await workspace.client.rpc('upsert_automation_rule', {
+      p_org_id: workspace.organizationId,
+      p_name: `إعداد الوكيل ${agentId}`,
+      p_trigger_type: 'agent_config',
+      p_action_type: 'agent_reply',
+      p_config: { agentId, enabled },
+      p_rule_id: existing?.id ?? null,
+      p_enabled: true,
+    })
+    if (error) {
+      setNotice('تعذر حفظ إعداد الوكيل.')
+      return
+    }
+    setAgents((current) => ({ ...current, [agentId]: enabled }))
+  }
 
   return (
     <div className="p2-screen">
       <div className="p2-screen-heading">
         <div><span className="eyebrow">DURABLE WORKFLOWS</span><h2>فريق الوكلاء والأتمتة</h2></div>
-        <span className={demo ? 'p2-demo-badge' : 'p2-connected-badge'}>{demo ? 'معاينة تجريبية · Trigger.dev محلي' : 'جاهز لإعداد الربط الخادمي'}</span>
+        <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
+          {demo ? 'معاينة تجريبية · Trigger.dev محلي' : workspace.status === 'ready' ? 'مزامن مع Supabase' : workspaceLabel(workspace.status)}
+        </span>
       </div>
+      {notice && <p className="inbox-notice" role="status">{notice}</p>}
       <div className="content-grid p2-agent-grid">
         <section className="card p2-agent-card">
           <div className="p2-section-heading"><h3>فريق الوكلاء الأربعة</h3><span>توجيه النية تلقائيًا</span></div>
@@ -157,7 +557,7 @@ export function AgentAutomationView({ demo }: { demo: boolean }) {
             <div className="agent-config-row" key={agent.id}>
               <span className={`agent-icon agent-${agent.id}`}>{agent.name.slice(0, 1)}</span>
               <div><strong>{agent.label} · {agent.name}</strong><small>{agent.detail}</small><small>التوجيه: {agent.model}</small></div>
-              <button className={`toggle ${agents[agent.id] ? 'on' : ''}`} aria-pressed={agents[agent.id]} aria-label={`تفعيل ${agent.name}`} onClick={() => setAgents((current) => ({ ...current, [agent.id]: !current[agent.id] }))}><i /></button>
+              <button className={`toggle ${agents[agent.id] ? 'on' : ''}`} aria-pressed={agents[agent.id]} aria-label={`تفعيل ${agent.name}`} disabled={!demo && !canManage(workspace)} onClick={() => void saveAgent(agent.id, !agents[agent.id])}><i /></button>
             </div>
           ))}
         </section>
@@ -170,25 +570,29 @@ export function AgentAutomationView({ demo }: { demo: boolean }) {
                 if (!Number.isInteger(value) || value < 20 || value > 259_200) {
                   setWaitMinutes('20')
                   setNotice('المهلة المسموحة بين 20 دقيقة و180 يومًا.')
-                } else setNotice('')
+                } else {
+                  setNotice('')
+                  const existing = rules.find((item) => item.id === 'no_reply')
+                  if (existing) void saveRule(existing, existing.enabled, { delay_seconds: value * 60 })
+                }
               }} /></label>}</div>
-              <button className={`toggle ${rule.enabled ? 'on' : ''}`} aria-pressed={rule.enabled} aria-label={`تفعيل ${rule.label}`} onClick={() => setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled: !item.enabled } : item))}><i /></button>
+              <button className={`toggle ${rule.enabled ? 'on' : ''}`} aria-pressed={rule.enabled} aria-label={`تفعيل ${rule.label}`} disabled={!demo && !canManage(workspace)} onClick={() => void saveRule(rule, !rule.enabled)}><i /></button>
             </div>
           ))}
-          {notice && <p className="inbox-notice">{notice}</p>}
         </section>
         <section className="card p2-runs-card">
-          <div className="p2-section-heading"><h3>سجل التشغيل</h3><button className="text-button" onClick={() => setNotice('تم تحديث قائمة التشغيل التجريبية.')}>تحديث</button></div>
-          {[
+          <div className="p2-section-heading"><h3>سجل التشغيل</h3><button className="text-button" onClick={() => setNotice(demo ? 'تم تحديث قائمة التشغيل التجريبية.' : 'تُحدّث قائمة التشغيل عند إعادة فتح الشاشة.')}>تحديث</button></div>
+          {(demo ? [
             ['قيد الانتظار', 'متابعة عدم الرد · 20 دقيقة', 'waiting'],
             ['مكتمل', 'توجيه رسالة واردة إلى Sales', 'done'],
             ['ملغى', 'إلغاء no_reply بعد رد العميل', 'cancelled'],
             ['مجدول', 'تذكير تجديد · غدًا 09:00', 'scheduled'],
-          ].map(([status, detail, key]) => <div className="workflow-run-row" key={key}><i className={`run-status ${key}`} /><div><strong>{status}</strong><small>{detail}</small></div><code>{key === 'waiting' ? 'run_•••31' : 'run_•••08'}</code></div>)}
+          ] : runs.map((run) => [run.status, run.detail, run.id])).map(([status, detail, key]) => <div className="workflow-run-row" key={key}><i className={`run-status ${runStatusClass(status)}`} /><div><strong>{runStatusLabel(status)}</strong><small>{detail}</small></div><code>{key.slice(0, 8)}</code></div>)}
+          {!demo && runs.length === 0 && <p className="inbox-notice">لا توجد عمليات مسجلة بعد.</p>}
         </section>
         <section className="card p2-webhook-card">
-          <div className="p2-section-heading"><h3>اتصال WhatsApp Cloud API</h3><span>{demo ? 'غير متصل' : 'متصل'}</span></div>
-          <label>معرّف رقم الهاتف<input readOnly value={demo ? 'يُضاف في إعدادات الخادم' : '••••••••'} /></label>
+          <div className="p2-section-heading"><h3>اتصال WhatsApp Cloud API</h3><span>{demo ? 'غير متصل' : channelPhone ? 'متصل' : 'غير مهيأ'}</span></div>
+          <label>معرّف رقم الهاتف<input readOnly value={demo ? 'يُضاف في إعدادات الخادم' : channelPhone || 'أضف قناة من إعدادات المؤسسة'} /></label>
           <label>عنوان Webhook<input readOnly dir="ltr" value={webhookUrl} /></label>
           <p className="warning">أسرار Meta محفوظة على الخادم فقط؛ لا تُعرض أو تُرسل إلى المتصفح.</p>
         </section>
@@ -198,43 +602,146 @@ export function AgentAutomationView({ demo }: { demo: boolean }) {
 }
 
 interface PaymentRequest {
-  id: number
+  id: string | number
   method: PaymentMethod
   amount: string
   reference: string
   status: 'pending' | 'approved'
+  tokenAmount: number
+  budgetCreditUsd: number
+  tokenPackId: string
 }
 
-export function BillingView({ demo }: { demo: boolean }) {
+export function BillingView({ demo, workspace }: { demo: boolean; workspace: P2Workspace }) {
   const [provider, setProvider] = useState('creem')
   const [packId, setPackId] = useState<string>(TOKEN_TOPUP_PACKS[0].id)
   const [tab, setTab] = useState<'subscription' | 'manual'>('subscription')
   const [method, setMethod] = useState<PaymentMethod>('instapay')
   const [reference, setReference] = useState('')
   const [notice, setNotice] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [requests, setRequests] = useState<PaymentRequest[]>([
-    { id: 1, method: 'bank_transfer', amount: '299', reference: 'TRX-•••518', status: 'pending' },
+    { id: 1, method: 'bank_transfer', amount: '299', reference: 'TRX-•••518', status: 'pending', tokenAmount: 500_000, budgetCreditUsd: 10, tokenPackId: 'tokens_500k' },
   ])
   const selectedPack = TOKEN_TOPUP_PACKS.find((pack) => pack.id === packId) ?? TOKEN_TOPUP_PACKS[0]
-  const submitRequest = (event: FormEvent<HTMLFormElement>) => {
+
+  useEffect(() => {
+    if (demo || workspace.status !== 'ready' || !workspace.client || !workspace.organizationId) return
+    let active = true
+    void workspace.client.from('manual_payment_requests')
+      .select('id, amount_usd, reference, status, payment_method, token_amount, budget_credit_usd, token_pack_id')
+      .eq('organization_id', workspace.organizationId)
+      .order('created_at', { ascending: false })
+      .limit(30)
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) {
+          setNotice('تعذر تحميل طلبات الدفع اليدوي.')
+          return
+        }
+        setRequests((data ?? []).map((item) => ({
+          id: item.id,
+          method: item.payment_method as PaymentMethod,
+          amount: Number(item.amount_usd).toFixed(2),
+          reference: item.reference,
+          status: item.status === 'approved' ? 'approved' : 'pending',
+          tokenAmount: Number(item.token_amount ?? 0),
+          budgetCreditUsd: Number(item.budget_credit_usd ?? 0),
+          tokenPackId: item.token_pack_id ?? '',
+        })))
+      })
+    return () => { active = false }
+  }, [demo, workspace.status, workspace.client, workspace.organizationId])
+
+  const startCheckout = async (productType: 'subscription' | 'token_topup', productId: string) => {
+    if (demo) {
+      setNotice(`معاينة الدفع: ${productId} عبر ${provider}.`)
+      return
+    }
+    if (!workspace.accessToken || !workspace.organizationId) {
+      setNotice(workspaceLabel(workspace.status))
+      return
+    }
+    setSubmitting(true)
+    try {
+      const checkout = await callP2Api<{ checkoutUrl: string }>('/api/billing/checkout', workspace.accessToken, {
+        organizationId: workspace.organizationId,
+        provider,
+        productType,
+        productId,
+        successUrl: `${window.location.origin}/?view=billing&checkout=success`,
+      })
+      window.location.assign(checkout.checkoutUrl)
+    } catch {
+      setNotice(`تعذر إنشاء جلسة دفع عبر ${provider}.`)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const submitRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!reference.trim()) return
-    setRequests((current) => [...current, {
-      id: Date.now(),
-      method,
-      amount: selectedPack.priceUsd.toFixed(2),
-      reference: reference.trim(),
-      status: 'pending',
-    }])
+    if (demo) {
+      setRequests((current) => [...current, {
+        id: Date.now(),
+        method,
+        amount: selectedPack.priceUsd.toFixed(2),
+        reference: reference.trim(),
+        status: 'pending',
+        tokenAmount: selectedPack.tokens,
+        budgetCreditUsd: selectedPack.budgetCreditUsd,
+        tokenPackId: selectedPack.id,
+      }])
+      setReference('')
+      setNotice('تم إرسال طلب الدفع للمالك للمراجعة في المعاينة.')
+      return
+    }
+    if (!workspace.client || !workspace.organizationId || workspace.status !== 'ready') {
+      setNotice(workspaceLabel(workspace.status))
+      return
+    }
+    setSubmitting(true)
+    const { error } = await workspace.client.rpc('submit_manual_payment_with_topup', {
+      p_org_id: workspace.organizationId,
+      p_amount_usd: selectedPack.priceUsd,
+      p_reference: reference.trim(),
+      p_payment_method: method,
+      p_token_pack_id: selectedPack.id,
+      p_token_amount: selectedPack.tokens,
+      p_budget_credit_usd: selectedPack.budgetCreditUsd,
+    })
+    setSubmitting(false)
+    if (error) {
+      setNotice('تعذر إرسال طلب الدفع.')
+      return
+    }
     setReference('')
-    setNotice('تم إرسال طلب الدفع للمالك للمراجعة.')
+    setNotice('تم إرسال الطلب للمالك للمراجعة.')
+    const { data } = await workspace.client.from('manual_payment_requests')
+      .select('id, amount_usd, reference, status, payment_method, token_amount, budget_credit_usd, token_pack_id')
+      .eq('organization_id', workspace.organizationId)
+      .order('created_at', { ascending: false })
+      .limit(30)
+    if (data) setRequests(data.map((item) => ({
+      id: item.id,
+      method: item.payment_method as PaymentMethod,
+      amount: Number(item.amount_usd).toFixed(2),
+      reference: item.reference,
+      status: item.status === 'approved' ? 'approved' : 'pending',
+      tokenAmount: Number(item.token_amount ?? 0),
+      budgetCreditUsd: Number(item.budget_credit_usd ?? 0),
+      tokenPackId: item.token_pack_id ?? '',
+    })))
   }
 
   return (
     <div className="p2-screen">
       <div className="p2-screen-heading">
         <div><span className="eyebrow">SUBSCRIPTIONS & USAGE</span><h2>الاشتراك والفوترة</h2></div>
-        <span className={demo ? 'p2-demo-badge' : 'p2-connected-badge'}>{demo ? 'معاينة تجريبية · لا توجد دفعات حقيقية' : 'جاهز لإعداد الربط الخادمي'}</span>
+        <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
+          {demo ? 'معاينة تجريبية · لا توجد دفعات حقيقية' : workspace.status === 'ready' ? 'متصل · الدفع عبر API الخادمي' : workspaceLabel(workspace.status)}
+        </span>
       </div>
       <div className="billing-tabs" role="tablist" aria-label="خيارات الفوترة">
         <button className={tab === 'subscription' ? 'selected' : ''} role="tab" aria-selected={tab === 'subscription'} onClick={() => setTab('subscription')}>الاشتراك وشحن الرموز</button>
@@ -246,13 +753,13 @@ export function BillingView({ demo }: { demo: boolean }) {
             {SUBSCRIPTION_PLANS.map((plan) => <article className={`card billing-plan ${plan.id === 'growth' ? 'recommended' : ''}`} key={plan.id}>
               {plan.id === 'growth' && <span className="plan-recommended">الأكثر اختيارًا</span>}
               <span className="plan-name">{plan.name}</span><strong className="plan-price">${plan.monthlyUsd}<small> / شهريًا</small></strong>
-              <p>{plan.monthlyTokens.toLocaleString('en-US')} رمز شهريًا</p><button className={plan.id === 'growth' ? 'primary' : 'secondary-button'} onClick={() => setNotice(`تم اختيار خطة ${plan.name} للمعاينة.`)}>اختيار الخطة</button>
+              <p>{plan.monthlyTokens.toLocaleString('en-US')} رمز شهريًا</p><button className={plan.id === 'growth' ? 'primary' : 'secondary-button'} disabled={submitting} onClick={() => void startCheckout('subscription', plan.id)}>اختيار الخطة</button>
             </article>)}
           </div>
           <section className="card billing-topup">
             <div className="p2-section-heading"><div><span className="eyebrow">TOKEN TOP-UP</span><h3>باقات شحن الرموز</h3></div><label>مزود الدفع<select value={provider} onChange={(event) => setProvider(event.target.value)}><option value="creem">Creem.io</option><option value="polar">Polar.sh</option><option value="whop">Whop</option></select></label></div>
             <div className="topup-pack-grid">{TOKEN_TOPUP_PACKS.map((pack) => <button className={`topup-pack ${packId === pack.id ? 'selected' : ''}`} key={pack.id} onClick={() => setPackId(pack.id)}><strong>+{pack.tokens >= 1_000_000 ? `${pack.tokens / 1_000_000}M` : `${pack.tokens / 1_000}K`}</strong><span>${pack.priceUsd} · رصيد ميزانية ${pack.budgetCreditUsd}$</span></button>)}</div>
-            <button className="primary" onClick={() => setNotice(`معاينة شحن ${selectedPack.tokens.toLocaleString('en-US')} رمز عبر ${provider}.`)}>متابعة الدفع · ${selectedPack.priceUsd}</button>
+            <button className="primary" disabled={submitting} onClick={() => void startCheckout('token_topup', selectedPack.id)}>متابعة الدفع · ${selectedPack.priceUsd}</button>
           </section>
         </>
       ) : (
@@ -264,7 +771,7 @@ export function BillingView({ demo }: { demo: boolean }) {
               <label>باقة الرموز<select value={packId} onChange={(event) => setPackId(event.target.value)}>{TOKEN_TOPUP_PACKS.map((pack) => <option key={pack.id} value={pack.id}>+{pack.tokens.toLocaleString('en-US')} رمز · ${pack.priceUsd}</option>)}</select></label>
               <label>مرجع التحويل / رقم العملية<input required value={reference} onChange={(event) => setReference(event.target.value)} placeholder="أدخل مرجع التحويل" /></label>
               <div className="payment-total"><span>المبلغ المطلوب</span><strong>${selectedPack.priceUsd.toFixed(2)} USD</strong></div>
-              <button className="primary" type="submit">إرسال للمراجعة</button>
+              <button className="primary" type="submit" disabled={submitting}>إرسال للمراجعة</button>
             </form>
             {notice && <p className="inbox-notice">{notice}</p>}
           </section>
@@ -273,13 +780,83 @@ export function BillingView({ demo }: { demo: boolean }) {
             {requests.map((request) => <div className="payment-request" key={request.id}>
               <div><strong>{request.method === 'instapay' ? 'InstaPay' : request.method === 'payoneer' ? 'Payoneer' : 'تحويل بنكي'}</strong><small>{request.reference} · ${request.amount}</small></div>
               {request.status === 'pending'
-                ? <button className="secondary-button" onClick={() => { setRequests((current) => current.map((item) => item.id === request.id ? { ...item, status: 'approved' } : item)); setNotice('تمت الموافقة التجريبية؛ تُطبّق الرموز عبر RPC ذري عند الربط.') }}>موافقة تجريبية</button>
+                ? <button className="secondary-button" disabled={!demo && workspace.role !== 'owner'} onClick={() => {
+                  if (demo) {
+                    setRequests((current) => current.map((item) => item.id === request.id ? { ...item, status: 'approved' } : item))
+                    setNotice('تمت الموافقة التجريبية؛ لا تُضاف الرموز فعليًا في المعاينة.')
+                    return
+                  }
+                  if (!workspace.client || !workspace.organizationId) return
+                  void workspace.client.rpc('approve_manual_payment_with_topup', {
+                    p_org_id: workspace.organizationId,
+                    p_request_id: request.id,
+                    p_idempotency_key: `manual-payment:${request.id}`,
+                    p_token_amount: request.tokenAmount,
+                    p_budget_credit_usd: request.budgetCreditUsd,
+                  }).then(({ error }) => {
+                    if (error) setNotice('تعذر اعتماد الطلب؛ يلزم حساب مالك المؤسسة.')
+                    else {
+                      setRequests((current) => current.map((item) => item.id === request.id ? { ...item, status: 'approved' } : item))
+                      setNotice('تم اعتماد الطلب وإضافة الرموز ذريًا.')
+                    }
+                  })
+                }}>{demo ? 'موافقة تجريبية' : 'اعتماد وشحن'}</button>
                 : <span className="approved-label">تمت الموافقة</span>}
             </div>)}
+            {!demo && requests.length === 0 && <p className="inbox-notice">لا توجد طلبات دفع بعد.</p>}
             <p className="warning">لا تُعتمد الدفعات ولا تُضاف الرموز إلا عبر RPC محمي وموافقة مالك المنظمة.</p>
           </section>
         </div>
       )}
+      {notice && tab === 'subscription' && <p className="inbox-notice" role="status">{notice}</p>}
     </div>
   )
+}
+
+function workspaceLabel(status: P2Workspace['status']): string {
+  switch (status) {
+    case 'demo': return 'معاينة تجريبية'
+    case 'loading': return 'جارٍ التحقق من الجلسة...'
+    case 'signed_out': return 'سجّل الدخول في Supabase لفتح بيانات المؤسسة.'
+    case 'no_org': return 'لا توجد مؤسسة مرتبطة بحسابك.'
+    case 'ready': return 'متصل'
+    case 'error': return 'تعذر الاتصال؛ تحقق من إعدادات Supabase.'
+  }
+}
+
+function canManage(workspace: P2Workspace): boolean {
+  return workspace.role === 'owner' || workspace.role === 'manager'
+}
+
+function actionTypeForRule(ruleId: string): string {
+  switch (ruleId) {
+    case 'whatsapp_message': return 'agent_reply'
+    case 'no_reply': return 'send_whatsapp'
+    case 'stage_change': return 'append_crm_activity'
+    case 'cron': return 'renewal_reminder'
+    case 'webhook': return 'append_crm_activity'
+    default: return 'agent_reply'
+  }
+}
+
+function runStatusClass(status: string): string {
+  if (status === 'completed') return 'done'
+  if (status === 'cancelled') return 'cancelled'
+  if (status === 'failed') return 'cancelled'
+  if (status === 'scheduled') return 'scheduled'
+  return 'waiting'
+}
+
+function runStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    pending: 'قيد الانتظار',
+    draft: 'مسودة',
+    approved: 'معتمد',
+    running: 'جارٍ',
+    completed: 'مكتمل',
+    failed: 'فشل',
+    cancelled: 'ملغى',
+    scheduled: 'مجدول',
+  }
+  return labels[status] ?? status
 }

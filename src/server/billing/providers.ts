@@ -24,8 +24,17 @@ export interface BillingRpcClient {
 
 export interface BillingProviderAdapter {
   createCheckout(input: CreemCheckoutInput): Promise<{ checkoutUrl: string; checkoutId: string }>
-  verifyWebhook(rawBody: string, signature: string | null): boolean
+  verifyWebhook(
+    rawBody: string,
+    signature: string | null,
+    headers?: BillingWebhookHeaders,
+  ): boolean
   normalizeWebhook(payload: unknown): NormalizedBillingEvent
+}
+
+export interface BillingWebhookHeaders {
+  id?: string | null
+  timestamp?: string | null
 }
 
 export interface CreemCheckoutInput {
@@ -33,6 +42,8 @@ export interface CreemCheckoutInput {
   planCode: string
   customerEmail: string
   successUrl: string
+  productType?: 'subscription' | 'token_topup'
+  productId?: string
 }
 
 export interface CreemOptions {
@@ -154,7 +165,8 @@ export function createCreemAdapter(options: CreemOptions = {}): BillingProviderA
   const fetcher = options.fetcher ?? fetch
   return {
     async createCheckout(input) {
-      const planProductId = process.env[`CREEM_${input.planCode.toUpperCase()}_PRODUCT_ID`]
+      const catalogId = input.productId ?? input.planCode
+      const planProductId = process.env[`CREEM_${catalogId.toUpperCase()}_PRODUCT_ID`]
       const productId = options.productId ?? planProductId ?? process.env.CREEM_PRODUCT_ID
       if (!apiKey || !productId) throw new Error('CREEM_CHECKOUT_CONFIGURATION_REQUIRED')
       const response = await fetcher('https://api.creem.io/v1/checkouts', {
@@ -167,7 +179,12 @@ export function createCreemAdapter(options: CreemOptions = {}): BillingProviderA
           product_id: productId,
           success_url: input.successUrl,
           customer: { email: input.customerEmail },
-          metadata: { organization_id: input.organizationId, plan_code: input.planCode },
+          metadata: {
+            organization_id: input.organizationId,
+            plan_code: input.planCode,
+            product_type: input.productType ?? 'subscription',
+            product_id: catalogId,
+          },
         }),
       })
       if (!response.ok) throw new Error(`CREEM_CHECKOUT_ERROR:${response.status}`)
@@ -182,23 +199,208 @@ export function createCreemAdapter(options: CreemOptions = {}): BillingProviderA
   }
 }
 
-function unconfiguredAdapter(provider: Exclude<BillingProviderName, 'creem'>): BillingProviderAdapter {
+export function verifyStandardWebhookSignature(
+  rawBody: string,
+  headers: BillingWebhookHeaders & { signature?: string | null },
+  secret: string | undefined,
+  keyFormat: 'base64' | 'utf8',
+  nowSeconds = Math.floor(Date.now() / 1_000),
+): boolean {
+  const id = headers.id
+  const timestamp = headers.timestamp
+  const signatureHeader = headers.signature
+  if (!id || !timestamp || !signatureHeader || !secret) return false
+  if (!/^\d+$/.test(timestamp)) return false
+  const timestampSeconds = Number(timestamp)
+  if (!Number.isSafeInteger(timestampSeconds) || Math.abs(nowSeconds - timestampSeconds) > 300) {
+    return false
+  }
+  let key: Buffer
+  if (keyFormat === 'base64') {
+    const encoded = secret.startsWith('whsec_') ? secret.slice(6) : secret
+    key = Buffer.from(encoded, 'base64')
+    if (!key.length) return false
+  } else {
+    key = Buffer.from(secret, 'utf8')
+  }
+  const expected = createHmac('sha256', key)
+    .update(`${id}.${timestamp}.${rawBody}`)
+    .digest()
+  const candidates = signatureHeader.split(/\s+/).flatMap((part) => {
+    const match = /^v1,([A-Za-z0-9+/]+={0,2})$/.exec(part)
+    return match ? [Buffer.from(match[1], 'base64')] : []
+  })
+  return candidates.some((supplied) =>
+    supplied.length === expected.length && timingSafeEqual(supplied, expected))
+}
+
+function normalizeProviderEvent(
+  payloadValue: unknown,
+  provider: Exclude<BillingProviderName, 'creem'>,
+): NormalizedBillingEvent {
+  const payload = asObject(payloadValue)
+  const data = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+    ? payload.data as Record<string, unknown>
+    : payload
+  const metadata = data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata)
+    ? data.metadata as Record<string, unknown>
+    : {}
+  const type = nestedString([payload], 'type')
+    ?? nestedString([payload], 'event_type')
+    ?? nestedString([payload], 'eventType')
+  const eventId = nestedString([payload], 'id') ?? nestedString([payload], 'event_id')
+  const organizationId = nestedString([metadata], 'organization_id')
+  if (!type || !eventId || !organizationId) throw new Error('BILLING_WEBHOOK_FIELDS_REQUIRED')
+  const nestedSubscription = data.subscription && typeof data.subscription === 'object'
+    ? data.subscription as Record<string, unknown>
+    : undefined
+  const eventStatus: Record<string, SubscriptionLifecycle | null> = {
+    'subscription.created': 'active',
+    'subscription.active': 'active',
+    'subscription.updated': null,
+    'subscription.past_due': 'past_due',
+    'subscription.canceled': 'canceled',
+    'subscription.cancelled': 'canceled',
+    'subscription.expired': 'expired',
+    'subscription.revoked': 'canceled',
+    'subscription.trialing': 'trialing',
+    'subscription.uncanceled': 'active',
+  }
+  const suppliedStatus = nestedString([nestedSubscription, data], 'status')
+  const subscriptionStatus = eventStatus[type]
+    ?? (suppliedStatus && ['active', 'trialing', 'past_due', 'canceled', 'expired'].includes(suppliedStatus)
+      ? suppliedStatus as SubscriptionLifecycle
+      : null)
+  const subscriptionId = nestedString([nestedSubscription], 'id')
+    ?? nestedString([data], 'subscription_id')
+    ?? (type.startsWith('subscription.') ? nestedString([data], 'id') : null)
+  const periodEnd = nestedString([nestedSubscription, data], 'current_period_end')
+    ?? nestedString([nestedSubscription, data], 'period_end')
   return {
-    async createCheckout() {
-      throw new Error(`${provider.toUpperCase()}_ADAPTER_NOT_CONFIGURED`)
+    provider,
+    externalEventId: eventId,
+    eventType: type,
+    organizationId,
+    subscriptionId,
+    subscriptionStatus,
+    planCode: nestedString([metadata, data], 'plan_code')
+      ?? nestedString([metadata, data], 'product_id'),
+    periodEnd,
+    payload,
+  }
+}
+
+function providerProductId(provider: 'polar' | 'whop', catalogId: string): string | undefined {
+  const normalized = catalogId.toUpperCase()
+  return process.env[`${provider.toUpperCase()}_${normalized}_${provider === 'whop' ? 'VARIANT_ID' : 'PRODUCT_ID'}`]
+}
+
+export function createPolarAdapter(options: {
+  accessToken?: string
+  webhookSecret?: string
+  fetcher?: typeof fetch
+} = {}): BillingProviderAdapter {
+  const accessToken = options.accessToken ?? process.env.POLAR_ACCESS_TOKEN
+  const webhookSecret = options.webhookSecret ?? process.env.POLAR_WEBHOOK_SECRET
+  const fetcher = options.fetcher ?? fetch
+  return {
+    async createCheckout(input) {
+      const catalogId = input.productId ?? input.planCode
+      const productId = providerProductId('polar', catalogId)
+      if (!accessToken || !productId) throw new Error('POLAR_CHECKOUT_CONFIGURATION_REQUIRED')
+      const response = await fetcher('https://api.polar.sh/v1/checkouts/', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'polar-version': '2026-10',
+          'content-type': 'application/json',
+        },
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({
+          products: [productId],
+          customer_email: input.customerEmail,
+          external_customer_id: input.organizationId,
+          success_url: input.successUrl,
+          metadata: {
+            organization_id: input.organizationId,
+            plan_code: input.planCode,
+            product_type: input.productType ?? 'subscription',
+            product_id: catalogId,
+          },
+        }),
+      })
+      if (!response.ok) throw new Error(`POLAR_CHECKOUT_ERROR:${response.status}`)
+      const result = await response.json() as { id?: string; url?: string }
+      if (!result.id || !result.url) throw new Error('POLAR_CHECKOUT_RESPONSE_INVALID')
+      return { checkoutId: result.id, checkoutUrl: result.url }
     },
-    verifyWebhook() {
-      throw new Error(`${provider.toUpperCase()}_SIGNATURE_ADAPTER_NOT_CONFIGURED`)
+    verifyWebhook(rawBody, signature, headers) {
+      return verifyStandardWebhookSignature(rawBody, {
+        ...headers,
+        signature,
+      }, webhookSecret, 'base64')
     },
-    normalizeWebhook() {
-      throw new Error(`${provider.toUpperCase()}_EVENT_ADAPTER_NOT_CONFIGURED`)
+    normalizeWebhook(payload) {
+      return normalizeProviderEvent(payload, 'polar')
+    },
+  }
+}
+
+export function createWhopAdapter(options: {
+  apiKey?: string
+  accountId?: string
+  webhookSecret?: string
+  fetcher?: typeof fetch
+} = {}): BillingProviderAdapter {
+  const apiKey = options.apiKey ?? process.env.WHOP_API_KEY
+  const accountId = options.accountId ?? process.env.WHOP_ACCOUNT_ID
+  const webhookSecret = options.webhookSecret ?? process.env.WHOP_WEBHOOK_SECRET
+  const fetcher = options.fetcher ?? fetch
+  return {
+    async createCheckout(input) {
+      const catalogId = input.productId ?? input.planCode
+      const variantId = providerProductId('whop', catalogId)
+      if (!apiKey || !accountId || !variantId) throw new Error('WHOP_CHECKOUT_CONFIGURATION_REQUIRED')
+      const response = await fetcher('https://api.whop.com/api/v1/checkout_configurations', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          'api-version-date': '2026-12-23',
+          'content-type': 'application/json',
+        },
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({
+          account_id: accountId,
+          variant_id: variantId,
+          metadata: {
+            organization_id: input.organizationId,
+            plan_code: input.planCode,
+            product_type: input.productType ?? 'subscription',
+            product_id: catalogId,
+          },
+        }),
+      })
+      if (!response.ok) throw new Error(`WHOP_CHECKOUT_ERROR:${response.status}`)
+      const result = await response.json() as { id?: string; purchase_url?: string }
+      if (!result.id || !result.purchase_url) throw new Error('WHOP_CHECKOUT_RESPONSE_INVALID')
+      return { checkoutId: result.id, checkoutUrl: result.purchase_url }
+    },
+    verifyWebhook(rawBody, signature, headers) {
+      return verifyStandardWebhookSignature(rawBody, {
+        ...headers,
+        signature,
+      }, webhookSecret, 'utf8')
+    },
+    normalizeWebhook(payload) {
+      return normalizeProviderEvent(payload, 'whop')
     },
   }
 }
 
 export function getBillingProvider(provider: BillingProviderName): BillingProviderAdapter {
   if (provider === 'creem') return createCreemAdapter()
-  return unconfiguredAdapter(provider)
+  if (provider === 'polar') return createPolarAdapter()
+  return createWhopAdapter()
 }
 
 export function getBillingProviderFromEnvironment(): BillingProviderAdapter {

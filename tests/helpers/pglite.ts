@@ -32,6 +32,7 @@ export async function createP0Database() {
     '202612270003_p0_rpc.sql',
     '202612270004_p1_crm.sql',
     '202612270005_p2_agents_billing.sql',
+    '202612270006_p2c_live_hardening.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -48,7 +49,7 @@ export async function createP0Database() {
       sandbox_steps, stress_test_results, crm_entities, crm_records, crm_activities,
       whatsapp_channels, conversations, messages, automation_rules, automation_runs,
       webhook_endpoints, billing_subscriptions, billing_events, manual_payment_requests,
-      token_topup_ledger
+      token_topup_ledger, whatsapp_delivery_status_events
     to anon, authenticated;
   `)
   return db

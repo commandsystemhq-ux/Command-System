@@ -1,0 +1,460 @@
+import { cors } from 'hono/cors'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import {
+  parseWhatsAppWebhook,
+  verifyWhatsAppSignature,
+  type ParsedWhatsAppEvent,
+} from '../whatsapp/webhookHandler'
+import { createDefaultApiServices } from './services'
+import { ApiError } from './errors'
+
+export { ApiError } from './errors'
+
+export interface ApiIdentity {
+  userId: string
+  email: string | null
+}
+
+function routeLabel(path: string): string {
+  return path
+    .replace(/^\/api\/webhooks\/custom\/[^/]+$/, '/api/webhooks/custom/:endpointKey')
+    .replace(/^\/api\/webhooks\/billing\/[^/]+$/, '/api/webhooks/billing/:provider')
+}
+
+export interface ApiMembership {
+  role: 'owner' | 'manager' | 'agent' | 'viewer'
+}
+
+export interface ApiReadiness {
+  supabase: boolean
+  ai: boolean
+  stt: boolean
+  e2b: boolean
+  trigger: boolean
+  whatsapp: boolean
+  creem: boolean
+  polar: boolean
+  whop: boolean
+}
+
+export interface ApiServices {
+  readiness(): ApiReadiness
+  verifyAccessToken(token: string): Promise<ApiIdentity | null>
+  getMembership(userId: string, organizationId: string): Promise<ApiMembership | null>
+  verifyWhatsAppSignature(rawBody: string, signature: string | null): boolean
+  verifyWhatsAppChallenge(url: URL): string | null
+  dispatchWhatsAppEvent(event: ParsedWhatsAppEvent): Promise<void>
+  verifyBillingSignature(
+    provider: string,
+    rawBody: string,
+    signature: string | null,
+    headers: { id: string | null; timestamp: string | null },
+  ): boolean
+  processBillingWebhook(
+    provider: string,
+    rawBody: string,
+    signature: string | null,
+    headers: { id: string | null; timestamp: string | null },
+  ): Promise<{ eventId: string }>
+  resolveCustomWebhook(endpointKey: string): Promise<{ organizationId: string; secret: string } | null>
+  dispatchCustomWebhook(input: {
+    organizationId: string
+    eventId: string
+    eventType: string
+    payload: Record<string, unknown>
+  }): Promise<void>
+  sendInboxMessage(input: {
+    userId: string
+    role: ApiMembership['role']
+    organizationId: string
+    conversationId: string
+    text?: string
+    draftRunId?: string
+  }): Promise<{ messageId: string; mode: 'live' | 'mock' }>
+  createCheckout(input: {
+    organizationId: string
+    email: string | null
+    provider: 'creem' | 'polar' | 'whop'
+    productType: 'subscription' | 'token_topup'
+    productId: string
+    successUrl: string
+  }): Promise<{ checkoutUrl: string; checkoutId: string }>
+  runSandbox(input: {
+    organizationId: string
+    source: string
+    language: 'javascript' | 'python'
+    timeoutMs?: number
+  }): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }>
+}
+
+interface RateLimitEntry {
+  resetAt: number
+  count: number
+}
+
+export class FixedWindowRateLimiter {
+  private readonly entries = new Map<string, RateLimitEntry>()
+  private readonly limit: number
+  private readonly windowMs: number
+  private readonly clock: () => number
+
+  constructor(
+    limit = 120,
+    windowMs = 60_000,
+    clock: () => number = Date.now,
+  ) {
+    this.limit = limit
+    this.windowMs = windowMs
+    this.clock = clock
+  }
+
+  allow(key: string): boolean {
+    const now = this.clock()
+    const entry = this.entries.get(key)
+    if (!entry || entry.resetAt <= now) {
+      this.entries.set(key, { resetAt: now + this.windowMs, count: 1 })
+      if (this.entries.size > 10_000) {
+        for (const [entryKey, value] of this.entries) {
+          if (value.resetAt <= now) this.entries.delete(entryKey)
+        }
+      }
+      return true
+    }
+    if (entry.count >= this.limit) return false
+    entry.count += 1
+    return true
+  }
+}
+
+const metaWebhookSchema = z.object({
+  entry: z.array(z.object({
+    changes: z.array(z.object({
+      value: z.object({
+        metadata: z.object({ phone_number_id: z.string().min(1) }).passthrough().optional(),
+        contacts: z.array(z.object({
+          wa_id: z.string().optional(),
+          profile: z.object({ name: z.string().optional() }).passthrough().optional(),
+        }).passthrough()).optional(),
+        messages: z.array(z.object({
+          id: z.string().optional(),
+          from: z.string().optional(),
+          type: z.string().optional(),
+          text: z.object({ body: z.string().optional() }).passthrough().optional(),
+          audio: z.object({ id: z.string().optional(), voice: z.boolean().optional() }).passthrough().optional(),
+        }).passthrough()).optional(),
+        statuses: z.array(z.object({
+          id: z.string().optional(),
+          recipient_id: z.string().optional(),
+          status: z.string().optional(),
+          timestamp: z.string().optional(),
+          errors: z.array(z.unknown()).optional(),
+        }).passthrough()).optional(),
+      }).passthrough(),
+    }).passthrough()),
+  }).passthrough()),
+}).passthrough()
+
+const inboxSendSchema = z.object({
+  organizationId: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  text: z.string().trim().min(1).max(4096).optional(),
+  draftRunId: z.string().uuid().optional(),
+}).refine((input) => Boolean(input.text) || Boolean(input.draftRunId), {
+  message: 'Provide text or draftRunId',
+})
+
+const checkoutSchema = z.object({
+  organizationId: z.string().uuid(),
+  provider: z.enum(['creem', 'polar', 'whop']),
+  productType: z.enum(['subscription', 'token_topup']),
+  productId: z.string().min(1).max(64),
+  successUrl: z.string().url().optional(),
+})
+
+const sandboxSchema = z.object({
+  organizationId: z.string().uuid(),
+  source: z.string().min(1).max(50_000),
+  language: z.enum(['javascript', 'python']),
+  timeoutMs: z.number().int().min(100).max(10_000).optional(),
+})
+
+const customPayloadSchema = z.record(z.string(), z.unknown())
+const MAX_BODY_BYTES = 1_000_000
+
+async function readRawBody(request: Request): Promise<string> {
+  const declaredLength = Number(request.headers.get('content-length') ?? '0')
+  if (declaredLength > MAX_BODY_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE')
+  const rawBody = await request.text()
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+    throw new ApiError(413, 'PAYLOAD_TOO_LARGE')
+  }
+  return rawBody
+}
+
+function getBearerToken(header: string | undefined): string | null {
+  const match = /^Bearer\s+(\S+)$/i.exec(header ?? '')
+  return match?.[1] ?? null
+}
+
+function getRateLimitKey(request: Request): string {
+  const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+  return forwardedFor || request.headers.get('x-real-ip') || 'unknown'
+}
+
+export function createApiApp(
+  overrides: Partial<ApiServices> = {},
+  rateLimiter = new FixedWindowRateLimiter(),
+) {
+  const services = { ...createDefaultApiServices(), ...overrides }
+  const app = new Hono()
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+
+  app.use('/api/*', cors({
+    origin: (origin) => !origin || allowedOrigins.includes(origin) ? origin : null,
+    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowHeaders: [
+      'Authorization',
+      'Content-Type',
+      'X-Hub-Signature-256',
+      'Creem-Signature',
+      'Webhook-Id',
+      'Webhook-Timestamp',
+      'Webhook-Signature',
+      'X-Webhook-Signature',
+      'X-Command-Signature',
+    ],
+    maxAge: 600,
+  }))
+
+  app.use('/api/*', async (context, next) => {
+    const startedAt = Date.now()
+    await next()
+    console.info(JSON.stringify({
+      event: 'api_request',
+      method: context.req.method,
+      route: routeLabel(context.req.path),
+      status: context.res.status,
+      durationMs: Date.now() - startedAt,
+    }))
+  })
+
+  app.use('/api/*', async (context, next) => {
+    const key = `${getRateLimitKey(context.req.raw)}:${context.req.method}:${routeLabel(context.req.path)}`
+    if (!rateLimiter.allow(key)) {
+      context.header('retry-after', '60')
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    await next()
+  })
+
+  app.onError((error, context) => {
+    if (error instanceof ApiError) return context.json({ error: error.code }, error.status)
+    console.error(JSON.stringify({ event: 'api_error', route: routeLabel(context.req.path) }))
+    return context.json({ error: 'INTERNAL_ERROR' }, 500)
+  })
+
+  app.get('/api/health', (context) => context.json({
+    status: 'ok',
+    readiness: services.readiness(),
+  }))
+
+  app.get('/api/webhooks/whatsapp', (context) => {
+    const challenge = services.verifyWhatsAppChallenge(new URL(context.req.url))
+    return challenge === null
+      ? context.text('Forbidden', 403)
+      : context.text(challenge, 200)
+  })
+
+  app.post('/api/webhooks/whatsapp', async (context) => {
+    const rawBody = await readRawBody(context.req.raw)
+    const signature = context.req.header('x-hub-signature-256') ?? null
+    if (!services.verifyWhatsAppSignature(rawBody, signature)) {
+      return context.json({ error: 'INVALID_WEBHOOK_SIGNATURE' }, 401)
+    }
+    let body: unknown
+    try {
+      body = JSON.parse(rawBody) as unknown
+    } catch {
+      return context.json({ error: 'INVALID_JSON' }, 400)
+    }
+    const payload = metaWebhookSchema.safeParse(body)
+    if (!payload.success) return context.json({ error: 'INVALID_WEBHOOK_PAYLOAD' }, 400)
+    const events = parseWhatsAppWebhook(payload.data)
+    for (const event of events) await services.dispatchWhatsAppEvent(event)
+    return context.json({ status: 'EVENT_RECEIVED', eventsAccepted: events.length })
+  })
+
+  app.post('/api/webhooks/billing/:provider', async (context) => {
+    const provider = context.req.param('provider')
+    if (provider !== 'creem' && provider !== 'polar' && provider !== 'whop') {
+      return context.json({ error: 'UNSUPPORTED_BILLING_PROVIDER' }, 404)
+    }
+    const rawBody = await readRawBody(context.req.raw)
+    const signature = context.req.header('creem-signature')
+      ?? context.req.header('webhook-signature')
+      ?? context.req.header('x-webhook-signature')
+      ?? null
+    const webhookHeaders = {
+      id: context.req.header('webhook-id') ?? null,
+      timestamp: context.req.header('webhook-timestamp') ?? null,
+    }
+    if (!services.verifyBillingSignature(provider, rawBody, signature, webhookHeaders)) {
+      return context.json({ error: 'INVALID_WEBHOOK_SIGNATURE' }, 401)
+    }
+    const result = await services.processBillingWebhook(provider, rawBody, signature, webhookHeaders)
+    return context.json({ status: 'EVENT_RECEIVED', eventId: result.eventId })
+  })
+
+  app.post('/api/webhooks/custom/:endpointKey', async (context) => {
+    const rawBody = await readRawBody(context.req.raw)
+    const endpoint = await services.resolveCustomWebhook(context.req.param('endpointKey'))
+    if (!endpoint) return context.json({ error: 'INVALID_WEBHOOK_ENDPOINT' }, 401)
+    const signature = context.req.header('x-command-signature')
+      ?? context.req.header('x-webhook-signature')
+      ?? null
+    if (!verifyCustomSignature(rawBody, signature, endpoint.secret)) {
+      return context.json({ error: 'INVALID_WEBHOOK_SIGNATURE' }, 401)
+    }
+    let body: unknown
+    try {
+      body = JSON.parse(rawBody) as unknown
+    } catch {
+      return context.json({ error: 'INVALID_JSON' }, 400)
+    }
+    const payload = customPayloadSchema.safeParse(body)
+    if (!payload.success) return context.json({ error: 'INVALID_WEBHOOK_PAYLOAD' }, 400)
+    const eventType = payload.data.type
+    if (typeof eventType !== 'string' || !eventType.trim()) {
+      return context.json({ error: 'WEBHOOK_EVENT_TYPE_REQUIRED' }, 400)
+    }
+    const eventId = context.req.header('x-webhook-id')
+      ?? context.req.header('webhook-id')
+      ?? await sha256(rawBody)
+    await services.dispatchCustomWebhook({
+      organizationId: endpoint.organizationId,
+      eventId,
+      eventType,
+      payload: payload.data,
+    })
+    return context.json({ status: 'EVENT_RECEIVED' })
+  })
+
+  app.post('/api/inbox/send', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, inboxSendSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    const result = await services.sendInboxMessage({
+      userId: authorized.userId,
+      role: membership.role,
+      organizationId: body.organizationId,
+      conversationId: body.conversationId,
+      ...(body.text === undefined ? {} : { text: body.text }),
+      ...(body.draftRunId === undefined ? {} : { draftRunId: body.draftRunId }),
+    })
+    return context.json(result)
+  })
+
+  app.post('/api/billing/checkout', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, checkoutSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    const successUrl = resolveSuccessUrl(body.successUrl, allowedOrigins)
+    const result = await services.createCheckout({
+      organizationId: body.organizationId,
+      email: authorized.email,
+      provider: body.provider,
+      productType: body.productType,
+      productId: body.productId,
+      successUrl,
+    })
+    return context.json(result)
+  })
+
+  app.post('/api/sandbox/run', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, sandboxSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role !== 'owner' && membership.role !== 'manager') {
+      throw new ApiError(403, 'FORBIDDEN')
+    }
+    const result = await services.runSandbox(body)
+    return context.json(result)
+  })
+
+  return app
+}
+
+async function authorizeOrganization(
+  request: Request,
+  services: ApiServices,
+): Promise<ApiIdentity> {
+  const token = getBearerToken(request.headers.get('authorization') ?? undefined)
+  if (!token) throw new ApiError(401, 'UNAUTHENTICATED')
+  const identity = await services.verifyAccessToken(token)
+  if (!identity) throw new ApiError(401, 'UNAUTHENTICATED')
+  return identity
+}
+
+async function requireMembership(
+  userId: string,
+  organizationId: string,
+  services: ApiServices,
+): Promise<ApiMembership> {
+  const membership = await services.getMembership(userId, organizationId)
+  if (!membership) throw new ApiError(403, 'FORBIDDEN')
+  return membership
+}
+
+async function parseJson<T extends z.ZodType>(
+  request: Request,
+  schema: T,
+): Promise<z.infer<T>> {
+  const rawBody = await readRawBody(request)
+  let body: unknown
+  try {
+    body = JSON.parse(rawBody) as unknown
+  } catch {
+    throw new ApiError(400, 'INVALID_JSON')
+  }
+  const result = schema.safeParse(body)
+  if (!result.success) throw new ApiError(400, 'INVALID_REQUEST')
+  return result.data
+}
+
+function resolveSuccessUrl(candidate: string | undefined, allowedOrigins: string[]): string {
+  if (!candidate) {
+    const configured = process.env.PUBLIC_APP_URL
+    if (!configured) throw new ApiError(503, 'PUBLIC_APP_URL_REQUIRED')
+    return new URL('/billing?checkout=success', configured).toString()
+  }
+  let url: URL
+  try {
+    url = new URL(candidate)
+  } catch {
+    throw new ApiError(400, 'INVALID_SUCCESS_URL')
+  }
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
+    throw new ApiError(400, 'INVALID_SUCCESS_URL')
+  }
+  if (!allowedOrigins.includes(url.origin)) throw new ApiError(400, 'SUCCESS_URL_ORIGIN_NOT_ALLOWED')
+  return url.toString()
+}
+
+function verifyCustomSignature(rawBody: string, signature: string | null, secret: string): boolean {
+  if (!signature) return false
+  return verifyWhatsAppSignature(
+    rawBody,
+    signature.startsWith('sha256=') ? signature : `sha256=${signature}`,
+    secret,
+  )
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Buffer.from(digest).toString('hex')
+}

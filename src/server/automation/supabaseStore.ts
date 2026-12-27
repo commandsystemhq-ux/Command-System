@@ -4,8 +4,13 @@ import type {
   ConversationSnapshot,
   WorkflowStore,
 } from './workflowHandlers'
+import type { AgentName } from '../../lib/agents/squad'
 
 type JsonObject = Record<string, unknown>
+
+function isAgentName(value: unknown): value is AgentName {
+  return value === 'sales' || value === 'support' || value === 'booking' || value === 'followup'
+}
 
 function createServiceClient(): SupabaseClient {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
@@ -13,6 +18,25 @@ function createServiceClient(): SupabaseClient {
   if (!url || !key) throw new Error('SUPABASE_SERVICE_CONFIGURATION_REQUIRED')
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
+  })
+}
+
+export async function updateWhatsAppDeliveryStatus(input: {
+  phoneNumberId: string
+  messageId: string
+  status: 'sent' | 'delivered' | 'read' | 'failed'
+  timestamp: string
+}): Promise<void> {
+  const timestamp = Number(input.timestamp)
+  if (!Number.isFinite(timestamp) || timestamp < 0) {
+    throw new Error('INVALID_WHATSAPP_STATUS_TIMESTAMP')
+  }
+  const channel = await resolveWhatsAppChannel(input.phoneNumberId)
+  await rpc(createServiceClient(), 'update_whatsapp_delivery_status', {
+    p_org_id: channel.organizationId,
+    p_external_message_id: input.messageId,
+    p_status: input.status,
+    p_status_timestamp: new Date(timestamp * 1_000).toISOString(),
   })
 }
 
@@ -168,6 +192,25 @@ export function createSupabaseWorkflowStore(
         actionType: rule.action_type,
         config: rule.config as JsonObject,
       }))
+    },
+    async getEnabledAgents(organizationId) {
+      const { data, error } = await client
+        .from('automation_rules')
+        .select('config')
+        .eq('organization_id', organizationId)
+        .eq('trigger_type', 'agent_config')
+        .eq('enabled', true)
+      if (error) throw new Error(`automation_rules.agents:${error.message}`)
+      const disabled = new Set<AgentName>()
+      const known: AgentName[] = ['sales', 'support', 'booking', 'followup']
+      for (const row of data) {
+        const config = row.config as JsonObject
+        const agentId = config.agentId
+        if (isAgentName(agentId) && config.enabled === false) {
+          disabled.add(agentId)
+        }
+      }
+      return known.filter((agent) => !disabled.has(agent))
     },
     async executeStageAction(input) {
       if (input.rule.actionType === 'append_crm_activity') {

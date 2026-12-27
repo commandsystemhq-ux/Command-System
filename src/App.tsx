@@ -17,13 +17,13 @@ import type { BusinessFacts } from './lib/brain/architect'
 import { validateBlueprintInLab } from './lib/sandbox/blueprintLab'
 import { respondWithGuardrails, type StressCaseResult } from './lib/sandbox/stressTester'
 import { AgentAutomationView, BillingView, UnifiedInboxView } from './components/P2Views'
+import { useP2Workspace } from './lib/p2/useWorkspace'
 
 type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing'
 type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
 const previewMode = !import.meta.env.VITE_SUPABASE_URL
   || !import.meta.env.VITE_SUPABASE_ANON_KEY
-  || import.meta.env.VITE_P2_LIVE_ENABLED !== 'true'
 
 const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' }> = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦', priority: 'P1' },
@@ -61,6 +61,7 @@ const initialSteps: SandboxStep[] = [
 ]
 
 function App() {
+  const workspace = useP2Workspace(previewMode)
   const [view, setView] = useState<ViewId>('overview')
   const [dark, setDark] = useState(true)
   const [logoFailed, setLogoFailed] = useState(false)
@@ -283,7 +284,7 @@ function App() {
           <div><span className="eyebrow">{navItems.find((item) => item.id === view)?.priority} · مساحة العمل</span><h1>{activeTitle}</h1></div>
           <div className="topbar-right">
             {previewMode && <span className="preview-badge">وضع عرض تجريبي محلي</span>}
-            <span className="org-chip"><i /> متجر Command التجريبي</span>
+            <span className="org-chip"><i /> {previewMode ? 'متجر Command التجريبي' : workspace.organizationName ?? 'مساحة العمل'}</span>
           </div>
         </header>
 
@@ -303,9 +304,9 @@ function App() {
         {view === 'vault' && <Vault />}
         {view === 'audit' && <Audit />}
         {view === 'router' && <RouterView />}
-        {view === 'inbox' && <UnifiedInboxView demo={previewMode} />}
-        {view === 'agents' && <AgentAutomationView demo={previewMode} />}
-        {view === 'billing' && <BillingView demo={previewMode} />}
+        {view === 'inbox' && <UnifiedInboxView demo={previewMode} workspace={workspace} />}
+        {view === 'agents' && <AgentAutomationView demo={previewMode} workspace={workspace} />}
+        {view === 'billing' && <BillingView demo={previewMode} workspace={workspace} />}
       </main>
       <RecordDrawer key={activeRecord?.id ?? 'record-drawer'} record={activeRecord} events={events} stages={stageLabels} fields={blueprint.crm.fields} onClose={() => setActiveRecord(null)} onAddNote={addNote} onSave={(recordId, title, data) => {
         setRecords((current) => current.map((record) => record.id === recordId ? { ...record, title, data } : record))

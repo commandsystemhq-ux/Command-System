@@ -31,7 +31,7 @@ export const processInboundWhatsappTask = task({
       runId: result.noReplyRunId,
       phoneNumber,
       message: buildFollowupMessage(result.dialect),
-      delaySeconds: 1_200,
+      delaySeconds: result.noReplyDelaySeconds,
       startedAt: result.noReplyStartedAt,
     })
     return result

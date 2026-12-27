@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   runIncomingWebhookWorkflow,
+  processInboundWorkflow,
   runNoReplyWorkflow,
   runScheduledCronWorkflow,
   runStageChangeWorkflow,
@@ -22,6 +23,25 @@ function createDependencies(store: RecordingWorkflowStore): WorkflowDependencies
 }
 
 describe('durable automation workflows', () => {
+  it('uses the configured no-reply wait and reroutes away from disabled agents', async () => {
+    const store = new RecordingWorkflowStore()
+    store.enabledAgents = ['support']
+    store.rules = [{
+      id: 'rule-no_reply',
+      actionType: 'send_whatsapp_message',
+      config: { delay_seconds: 3_600 },
+    }]
+    const result = await processInboundWorkflow({
+      organizationId: 'org-1',
+      channelId: 'channel-1',
+      externalContactId: 'contact-1',
+      externalMessageId: 'message-1',
+      text: 'I want to buy this today',
+    }, createDependencies(store))
+
+    expect(result).toMatchObject({ agent: 'support', noReplyDelaySeconds: 3_600 })
+  })
+
   it('accepts the exact 20-minute and 180-day wait bounds and rejects out-of-range durations', () => {
     expect(validateNoReplyDelay(1_200)).toBe(1_200)
     expect(validateNoReplyDelay(15_552_000)).toBe(15_552_000)
@@ -135,6 +155,51 @@ describe('durable automation workflows', () => {
     expect((await db.query<{ control_mode: string; human_takeover_until: string | null }>(`
       select control_mode, human_takeover_until from conversations where id = '${conversationId}'
     `)).rows[0]).toMatchObject({ control_mode: 'shadow', human_takeover_until: null })
+  })
+
+  it('applies delivery statuses that arrive before the outbound message is persisted', async () => {
+    const db = await createP0Database()
+    await setAuthUser(db, OWNER)
+    await db.exec(`select create_organization('Delivery Race', 'delivery-race')`)
+    const organizationId = (await db.query<{ id: string }>(
+      `select id from organizations where slug = 'delivery-race'`,
+    )).rows[0].id
+    const channelId = (await db.query<{ id: string }>(`
+      select upsert_whatsapp_channel('${organizationId}', 'Main', '+15550005') as id
+    `)).rows[0].id
+    await db.exec(`
+      select ingest_inbound_message('${organizationId}', '${channelId}', '15550003', 'Hello', 'delivery-inbound');
+    `)
+    const conversationId = (await db.query<{ id: string }>(
+      `select id from conversations where organization_id = '${organizationId}'`,
+    )).rows[0].id
+
+    await db.exec(`
+      select update_whatsapp_delivery_status(
+        '${organizationId}', 'wamid.outbound-race', 'delivered', '2026-12-27T12:01:00Z'
+      );
+      select update_whatsapp_delivery_status(
+        '${organizationId}', 'wamid.outbound-race', 'read', '2026-12-27T12:02:00Z'
+      );
+      select update_whatsapp_delivery_status(
+        '${organizationId}', 'wamid.outbound-race', 'delivered', '2026-12-27T12:01:30Z'
+      );
+      select append_outbound_message(
+        '${organizationId}', '${conversationId}', 'Hello back', 'wamid.outbound-race', '{}'
+      );
+    `)
+
+    expect((await db.query<{ metadata: Record<string, unknown> }>(`
+      select metadata from messages
+      where organization_id = '${organizationId}' and external_message_id = 'wamid.outbound-race'
+    `)).rows[0].metadata).toMatchObject({
+      delivery_status: 'read',
+      status_timestamp: '2026-12-27T12:02:00+00:00',
+    })
+    expect((await db.query<{ count: number }>(`
+      select count(*)::int as count from whatsapp_delivery_status_events
+      where organization_id = '${organizationId}'
+    `)).rows[0].count).toBe(0)
   })
 
   it('dispatches verified webhook payloads through enabled automation rules', async () => {

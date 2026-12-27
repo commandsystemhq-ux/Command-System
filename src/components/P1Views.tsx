@@ -10,6 +10,7 @@ import {
 } from '../lib/brain/architect'
 import type { ArabicDialect, SystemBlueprint } from '../lib/brain/systemBlueprint'
 import type { GuardrailReply } from '../lib/sandbox/stressTester'
+import { MANDATORY_PILLARS } from './p1Constants'
 
 export type Channel = 'whatsapp' | 'instagram' | 'web'
 export type CRMStage = string
@@ -33,22 +34,6 @@ export type TimelineEvent = {
   channel: Channel | 'manual'
   time: string
 }
-
-export const CRM_STAGES: Array<{ key: CRMStage; label: string }> = [
-  { key: 'new', label: 'جديد' },
-  { key: 'qualified', label: 'مهتم' },
-  { key: 'booked', label: 'موعد محجوز' },
-  { key: 'won', label: 'مكتمل' },
-]
-
-export const MANDATORY_PILLARS = [
-  { key: 'working_hours', label: 'مواعيد العمل' },
-  { key: 'refund_policy', label: 'سياسة الاسترجاع' },
-  { key: 'branches', label: 'الفروع والتغطية' },
-  { key: 'payment_methods', label: 'طرق الدفع' },
-  { key: 'min_order', label: 'الحد الأدنى' },
-  { key: 'discount_policy', label: 'حدود الخصم' },
-] as const
 
 export function CommandBrainView({
   blueprint,
@@ -393,7 +378,7 @@ export function CRMWorkspace({
   const visible = sortMode === 'name'
     ? [...filtered].sort((left, right) => left.contactName.localeCompare(right.contactName, 'ar'))
     : [...filtered].reverse()
-  const date = new Date()
+  const [date] = useState(() => new Date())
   const firstDay = new Date(date.getFullYear(), date.getMonth(), 1).getDay()
   const days = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
   const monthLabel = new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric' }).format(date)

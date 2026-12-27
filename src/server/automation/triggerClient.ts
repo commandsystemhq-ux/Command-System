@@ -1,5 +1,9 @@
 import type { ParsedWhatsAppEvent } from '../whatsapp/webhookHandler'
-import { hasSupabaseServiceConfiguration, resolveWhatsAppChannel } from './supabaseStore'
+import {
+  hasSupabaseServiceConfiguration,
+  resolveWhatsAppChannel,
+  updateWhatsAppDeliveryStatus,
+} from './supabaseStore'
 import { createWorkflowDependencies } from './runtime'
 import { LocalAutomationStore } from './localStore'
 import {
@@ -79,6 +83,10 @@ export async function routeWebhookEvent(event: ParsedWhatsAppEvent): Promise<voi
       ...(event.text === undefined ? {} : { text: event.text }),
       ...(event.audioMediaId === undefined ? {} : { voiceMediaId: event.audioMediaId }),
     })
+    return
+  }
+  if (hasSupabaseServiceConfiguration()) {
+    await updateWhatsAppDeliveryStatus(event)
     return
   }
   await dispatchIncomingWebhook({

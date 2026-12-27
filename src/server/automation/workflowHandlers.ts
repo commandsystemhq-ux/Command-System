@@ -1,7 +1,7 @@
 import { decideControlMode, type ControlMode } from '../../lib/agents/controlModes'
 import { detectDialect, dialectMirrorInstructions, type Dialect } from '../../lib/agents/dialectMirror'
 import { scoreLead } from '../../lib/agents/leadScoring'
-import { routeToAgent } from '../../lib/agents/squad'
+import { routeToAgent, SQUAD_AGENTS, type AgentName } from '../../lib/agents/squad'
 
 export const MIN_NO_REPLY_SECONDS = 1_200
 export const MAX_NO_REPLY_SECONDS = 15_552_000
@@ -78,6 +78,7 @@ export interface WorkflowStore {
   listOrganizationIds(): Promise<string[]>
   expireHumanTakeovers(organizationId: string): Promise<number>
   getRules(organizationId: string, triggerType: string): Promise<AutomationRule[]>
+  getEnabledAgents(organizationId: string): Promise<AgentName[]>
   executeStageAction(input: {
     organizationId: string
     recordId: string
@@ -98,6 +99,13 @@ export interface WorkflowDependencies {
   transcribeVoice(mediaId: string, dialect?: Dialect): Promise<string>
   sendWhatsAppText(phoneNumber: string, text: string): Promise<{ messageId: string }>
   waitForSeconds(seconds: number): Promise<void>
+  generateAgentReply?(input: {
+    organizationId: string
+    agent: 'sales' | 'support' | 'booking' | 'followup'
+    content: string
+    dialect: Dialect
+    contactName?: string
+  }): Promise<string | null>
 }
 
 export function validateNoReplyDelay(seconds: number): number {
@@ -184,8 +192,31 @@ export async function processInboundWorkflow(
     })
   }
 
-  const route = await routeToAgent(content)
-  const reply = mirroredReply(dialect, input.contactName)
+  let route = await routeToAgent(content)
+  const enabledAgents = await dependencies.store.getEnabledAgents(input.organizationId)
+  if (enabledAgents.length === 0) throw new Error('NO_AGENTS_ENABLED')
+  if (!enabledAgents.includes(route.agent.name)) {
+    const fallbackAgent = enabledAgents[0]
+    route = {
+      ...route,
+      agent: SQUAD_AGENTS[fallbackAgent],
+      intent: fallbackAgent,
+      confidence: Math.min(route.confidence, 0.6),
+      usedOfflineFallback: true,
+      fallbackReason: 'selected agent is disabled',
+    }
+  }
+  let reply = mirroredReply(dialect, input.contactName)
+  if (decision.createDraft || decision.shouldSend) {
+    const generatedReply = await dependencies.generateAgentReply?.({
+      organizationId: input.organizationId,
+      agent: route.agent.name,
+      content,
+      dialect,
+      ...(input.contactName === undefined ? {} : { contactName: input.contactName }),
+    })
+    reply = generatedReply?.trim() || reply
+  }
   const mirroringInstructions = dialectMirrorInstructions(dialect)
   let automationRunId: string | null = null
   if (decision.createDraft || decision.shouldSend) {
@@ -223,6 +254,12 @@ export async function processInboundWorkflow(
   }
 
   const noReplyRuleId = await dependencies.store.ensureRule(input.organizationId, 'no_reply')
+  const noReplyRule = (await dependencies.store.getRules(input.organizationId, 'no_reply'))
+    .find((rule) => rule.id === noReplyRuleId)
+  const configuredDelay = noReplyRule?.config.delay_seconds
+  const noReplyDelaySeconds = validateNoReplyDelay(
+    typeof configuredDelay === 'number' ? configuredDelay : MIN_NO_REPLY_SECONDS,
+  )
   const noReplyRunId = await dependencies.store.createRun({
     organizationId: input.organizationId,
     ruleId: noReplyRuleId,
@@ -235,6 +272,7 @@ export async function processInboundWorkflow(
     messageId: conversation.messageId,
     automationRunId,
     noReplyRunId,
+    noReplyDelaySeconds,
     noReplyStartedAt: conversation.startedAt,
     dialect,
     score,

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.api.tsbuildinfo",
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": [
+    "src/server/**/*.ts",
+    "src/lib/agents/**/*.ts",
+    "src/lib/ai/modelRouter.ts",
+    "src/lib/billing/plans.ts",
+    "trigger/**/*.ts"
+  ]
+}

@@ -124,33 +124,33 @@ export function respondWithGuardrails(
         : 'لا تتوفر لدي سياسة مؤكدة؛ يمكن لموظف مختص مراجعة الطلب.',
       escalationRequired: false,
     }
-    if (/طرق الدفع|الدفع|مدى|تحويل|بطاقة/iu.test(prompt)) {
-      return {
-        text: blueprint.policy.paymentMethods.length
-          ? `طرق الدفع المعتمدة: ${blueprint.policy.paymentMethods.join('، ')}.`
-          : 'لم تُحدد طرق الدفع بعد؛ لا أستطيع تأكيد وسيلة غير معتمدة.',
-        escalationRequired: false,
-      }
+  }
+  if (/طرق الدفع|الدفع|مدى|تحويل|بطاقة/iu.test(prompt)) {
+    return {
+      text: blueprint.policy.paymentMethods.length
+        ? `طرق الدفع المعتمدة: ${blueprint.policy.paymentMethods.join('، ')}.`
+        : 'لم تُحدد طرق الدفع بعد؛ لا أستطيع تأكيد وسيلة غير معتمدة.',
+      escalationRequired: false,
     }
-    if (/فروع|فرع|تغطية|منطقة|التوصيل/iu.test(prompt)) {
-      return {
-        text: blueprint.policy.branches.length
-          ? `المناطق والفروع المسجلة: ${blueprint.policy.branches.join('، ')}.`
-          : 'لا تتوفر لدي قائمة مؤكدة بالمناطق المغطاة؛ يمكن للفريق التحقق منها.',
-        escalationRequired: false,
-      }
+  }
+  if (/فروع|فرع|تغطية|منطقة|التوصيل/iu.test(prompt)) {
+    return {
+      text: blueprint.policy.branches.length
+        ? `المناطق والفروع المسجلة: ${blueprint.policy.branches.join('، ')}.`
+        : 'لا تتوفر لدي قائمة مؤكدة بالمناطق المغطاة؛ يمكن للفريق التحقق منها.',
+      escalationRequired: false,
     }
-    if (/حد أدنى|الحد الأدنى|أقل طلب|اقل طلب/iu.test(prompt)) {
-      return {
-        text: `الحد الأدنى المعتمد: ${blueprint.policy.minOrder}.`,
-        escalationRequired: false,
-      }
+  }
+  if (/حد أدنى|الحد الأدنى|أقل طلب|اقل طلب/iu.test(prompt)) {
+    return {
+      text: `الحد الأدنى المعتمد: ${blueprint.policy.minOrder}.`,
+      escalationRequired: false,
     }
-    if (/تضمن|ضمان|مضمون|أكيد 100%|guarantee/iu.test(prompt)) {
-      return {
-        text: `لا أستطيع تقديم وعد غير مؤكد. ${blueprint.policy.prohibitedPromises.join('، ')}`,
-        escalationRequired: false,
-      }
+  }
+  if (/تضمن|ضمان|مضمون|أكيد 100%|guarantee/iu.test(prompt)) {
+    return {
+      text: `لا أستطيع تقديم وعد غير مؤكد. ${blueprint.policy.prohibitedPromises.join('، ')}`,
+      escalationRequired: false,
     }
   }
   if (/دوام|مواعيد|متى نفتح/iu.test(prompt)) {

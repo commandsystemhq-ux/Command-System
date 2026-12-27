@@ -3,6 +3,7 @@ import type {
   ConversationSnapshot,
   WorkflowStore,
 } from '../../src/server/automation/workflowHandlers'
+import type { AgentName } from '../../src/lib/agents/squad'
 
 export class RecordingWorkflowStore implements WorkflowStore {
   readonly calls: Array<{ name: string; input?: Record<string, unknown> }> = []
@@ -13,6 +14,7 @@ export class RecordingWorkflowStore implements WorkflowStore {
   expiredCount = 1
   reminders: Array<Record<string, unknown>> = [{ id: 'reminder-1' }]
   rules: AutomationRule[] = [{ id: 'rule-1', actionType: 'append_crm_activity', config: {} }]
+  enabledAgents: AgentName[] = ['sales', 'support', 'booking', 'followup']
   private runSequence = 0
 
   async ingestInbound(input: { externalMessageId: string }): Promise<ConversationSnapshot> {
@@ -65,6 +67,11 @@ export class RecordingWorkflowStore implements WorkflowStore {
   async getRules(_organizationId: string, triggerType: string) {
     this.calls.push({ name: 'getRules', input: { triggerType } })
     return this.rules
+  }
+
+  async getEnabledAgents(): Promise<AgentName[]> {
+    this.calls.push({ name: 'getEnabledAgents' })
+    return this.enabledAgents
   }
 
   async executeStageAction(input: Record<string, unknown>) {
