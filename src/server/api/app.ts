@@ -8,6 +8,8 @@ import {
 } from '../whatsapp/webhookHandler'
 import { createDefaultApiServices } from './services'
 import { ApiError } from './errors'
+import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
+import type { FetchedOnboardingPage } from '../onboarding/urlFetcher'
 
 export { ApiError } from './errors'
 
@@ -72,6 +74,9 @@ export interface ApiServices {
     text?: string
     draftRunId?: string
   }): Promise<{ messageId: string; mode: 'live' | 'mock' }>
+  sendExecutiveBriefTest(input: {
+    organizationId: string
+  }): Promise<{ mode: 'live' | 'mock'; format: 'text' | 'voice' }>
   createCheckout(input: {
     organizationId: string
     email: string | null
@@ -86,6 +91,20 @@ export interface ApiServices {
     language: 'javascript' | 'python'
     timeoutMs?: number
   }): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }>
+  persistKnowledgeSource(input: {
+    accessToken: string
+    organizationId: string
+    sourceType: 'website_url' | 'instagram_url'
+    title: string
+    sourceUrl: string
+    extractedItems: Array<{ name: string; price: number | null; category: string | null; description: string | null }>
+    facts: Record<string, string>
+    summary: string
+  }): Promise<{ sourceId: string }>
+  fetchOnboardingPage(
+    url: string,
+    sourceType: 'website_url' | 'instagram_url',
+  ): Promise<FetchedOnboardingPage>
 }
 
 interface RateLimitEntry {
@@ -179,6 +198,16 @@ const sandboxSchema = z.object({
   timeoutMs: z.number().int().min(100).max(10_000).optional(),
 })
 
+const onboardingUrlSchema = z.object({
+  organizationId: z.string().uuid(),
+  sourceType: z.enum(['website_url', 'instagram_url']),
+  url: z.string().trim().min(1).max(2048),
+})
+
+const executiveBriefTestSchema = z.object({
+  organizationId: z.string().uuid(),
+})
+
 const customPayloadSchema = z.record(z.string(), z.unknown())
 const MAX_BODY_BYTES = 1_000_000
 
@@ -261,6 +290,59 @@ export function createApiApp(
     status: 'ok',
     readiness: services.readiness(),
   }))
+
+  app.post('/api/onboarding/ingest-url', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, onboardingUrlSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    try {
+      const page = await services.fetchOnboardingPage(body.url, body.sourceType)
+      const extracted = await extractKnowledge({
+        sourceType: body.sourceType,
+        content: [
+          page.title,
+          page.description,
+          page.openGraphTitle,
+          page.openGraphDescription,
+          page.text,
+        ].filter(Boolean).join('\n'),
+        mimeType: 'text/html',
+      })
+      const persisted = await services.persistKnowledgeSource({
+        accessToken,
+        organizationId: body.organizationId,
+        sourceType: body.sourceType,
+        title: page.title || page.openGraphTitle || page.url,
+        sourceUrl: page.url,
+        extractedItems: extracted.items,
+        facts: extracted.facts,
+        summary: extracted.summary,
+      })
+      return context.json({
+        sourceId: persisted.sourceId,
+        sourceUrl: page.url,
+        title: page.title || page.openGraphTitle || page.url,
+        ...extracted,
+      })
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      const message = error instanceof Error ? error.message : ''
+      const code = /^[A-Z0-9_]+$/.test(message) ? message : 'URL_INGEST_FAILED'
+      if (['INVALID_URL', 'UNSUPPORTED_URL_SCHEME', 'URL_CREDENTIALS_NOT_ALLOWED',
+        'PRIVATE_URL_BLOCKED', 'INSTAGRAM_HOST_REQUIRED', 'PUBLIC_INSTAGRAM_PROFILE_REQUIRED']
+        .includes(code)) {
+        throw new ApiError(400, code)
+      }
+      if (code === 'URL_BODY_TOO_LARGE') throw new ApiError(413, code)
+      if (code === 'UNSUPPORTED_URL_CONTENT_TYPE') throw new ApiError(415, code)
+      if (code === 'URL_FETCH_TIMEOUT') throw new ApiError(504, code)
+      console.warn(JSON.stringify({ event: 'onboarding_url_ingest_failed', code: 'URL_INGEST_FAILED' }))
+      throw new ApiError(502, 'URL_INGEST_FAILED')
+    }
+  })
 
   app.get('/api/webhooks/whatsapp', (context) => {
     const challenge = services.verifyWhatsAppChallenge(new URL(context.req.url))
@@ -356,6 +438,16 @@ export function createApiApp(
       ...(body.draftRunId === undefined ? {} : { draftRunId: body.draftRunId }),
     })
     return context.json(result)
+  })
+
+  app.post('/api/analytics/executive-brief/test', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, executiveBriefTestSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role !== 'owner' && membership.role !== 'manager') {
+      throw new ApiError(403, 'FORBIDDEN')
+    }
+    return context.json(await services.sendExecutiveBriefTest(body))
   })
 
   app.post('/api/billing/checkout', async (context) => {

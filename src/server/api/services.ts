@@ -9,6 +9,11 @@ import { createWhatsAppCloudClient } from '../whatsapp/cloudClient'
 import { verifyHubChallenge, verifyWhatsAppSignature } from '../whatsapp/webhookHandler'
 import { routeWebhookEvent, dispatchIncomingWebhook } from '../automation/triggerClient'
 import { updateWhatsAppDeliveryStatus } from '../automation/supabaseStore'
+import { fetchOnboardingUrl } from '../onboarding/urlFetcher'
+import { generateExecutiveBrief } from '../../lib/analytics/executiveBrief'
+import { aggregateRoiMetrics } from '../../lib/analytics/roiTracker'
+import { synthesizeExecutiveBrief } from '../analytics/briefTts'
+import { SUBSCRIPTION_PLANS } from '../../lib/billing/plans'
 
 let serviceClient: SupabaseClient | undefined
 
@@ -273,6 +278,69 @@ export function createDefaultApiServices(): ApiServices {
         throw new ApiError(503, 'WHATSAPP_SEND_FAILED')
       }
     },
+    async sendExecutiveBriefTest(input) {
+      const client = getServiceClient()
+      const { data: config, error: configError } = await client
+        .from('executive_brief_configs')
+        .select('owner_phone, format, dialect')
+        .eq('organization_id', input.organizationId)
+        .eq('is_active', true)
+        .maybeSingle()
+      if (configError) throw new ApiError(503, 'EXECUTIVE_BRIEF_CONFIG_LOAD_FAILED')
+      if (!config) throw new ApiError(404, 'EXECUTIVE_BRIEF_CONFIG_NOT_FOUND')
+      const date = new Date().toISOString().slice(0, 10)
+      const [{ data: metricRows, error: metricError }, { data: subscription, error: planError },
+        { data: organization, error: organizationError }] = await Promise.all([
+        client.from('roi_metrics_daily')
+          .select('metric_date, hours_saved, carts_recovered, appointments_booked, deals_won, estimated_revenue_usd')
+          .eq('organization_id', input.organizationId).eq('metric_date', date),
+        client.from('billing_subscriptions').select('plan_code')
+          .eq('organization_id', input.organizationId).eq('status', 'active')
+          .order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        client.from('organizations').select('name').eq('id', input.organizationId).single(),
+      ])
+      if (metricError || planError || organizationError) {
+        throw new ApiError(503, 'EXECUTIVE_BRIEF_DATA_LOAD_FAILED')
+      }
+      const plan = SUBSCRIPTION_PLANS.find((item) => item.id === subscription?.plan_code)
+      if (!plan) throw new ApiError(409, 'EXECUTIVE_BRIEF_PLAN_PRICE_UNAVAILABLE')
+      const metrics = aggregateRoiMetrics({
+        metrics: (metricRows ?? []).map((row) => ({
+          metricDate: row.metric_date,
+          hoursSaved: Number(row.hours_saved),
+          cartsRecovered: Number(row.carts_recovered),
+          appointmentsBooked: Number(row.appointments_booked),
+          dealsWon: Number(row.deals_won),
+          estimatedRevenueUsd: Number(row.estimated_revenue_usd),
+        })),
+        range: 'today',
+        planPriceUsd: plan.monthlyUsd,
+      })
+      const brief = generateExecutiveBrief({
+        organizationName: organization.name,
+        dialect: config.dialect ?? 'msa',
+        metrics,
+        date,
+      })
+      const audio = config.format === 'voice'
+        ? await synthesizeExecutiveBrief(brief.voiceScript, config.dialect ?? 'msa')
+        : null
+      const result = audio?.mode === 'live' && audio.audio
+        ? await createWhatsAppCloudClient().sendAudio(config.owner_phone, audio.audio, audio.mimeType)
+        : await createWhatsAppCloudClient().sendText(config.owner_phone, brief.summaryText)
+      const { error: logError } = await client.rpc('record_executive_brief', {
+        p_org_id: input.organizationId,
+        p_brief_date: date,
+        p_format: config.format,
+        p_summary: brief.summaryText,
+        p_audio_meta: audio
+          ? { mode: audio.mode, provider: audio.provider, mimeType: audio.mimeType, test: true }
+          : { test: true },
+        p_delivery_status: result.mode === 'live' ? 'test_live' : 'test_mock',
+      })
+      if (logError) throw new ApiError(503, 'EXECUTIVE_BRIEF_LOG_FAILED')
+      return { mode: result.mode, format: config.format }
+    },
     async createCheckout(input) {
       if (!input.email) throw new ApiError(400, 'ACCOUNT_EMAIL_REQUIRED')
       const adapter = getBillingProvider(input.provider)
@@ -301,6 +369,40 @@ export function createDefaultApiServices(): ApiServices {
       } catch {
         throw new ApiError(503, 'SANDBOX_RUN_FAILED')
       }
+    },
+    async persistKnowledgeSource(input) {
+      const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
+      const anonKey = process.env.VITE_SUPABASE_ANON_KEY
+      if (!url || !anonKey) throw new ApiError(503, 'SUPABASE_SERVER_CONFIGURATION_REQUIRED')
+      const client = createClient(url, anonKey, {
+        global: { headers: { Authorization: `Bearer ${input.accessToken}` } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      })
+      const storedUrl = new URL(input.sourceUrl)
+      storedUrl.search = ''
+      storedUrl.hash = ''
+      const registered = await client.rpc('register_knowledge_source', {
+        p_org_id: input.organizationId,
+        p_source_type: input.sourceType,
+        p_title: input.title.slice(0, 240),
+        p_source_url: storedUrl.toString(),
+        p_file_meta: { facts: input.facts },
+      })
+      if (registered.error || typeof registered.data !== 'string') {
+        throw new ApiError(503, 'KNOWLEDGE_SOURCE_REGISTER_FAILED')
+      }
+      const completed = await client.rpc('complete_knowledge_source', {
+        p_org_id: input.organizationId,
+        p_source_id: registered.data,
+        p_status: 'ready',
+        p_items: input.extractedItems,
+        p_summary: JSON.stringify({ summary: input.summary, facts: input.facts }),
+      })
+      if (completed.error) throw new ApiError(503, 'KNOWLEDGE_SOURCE_COMPLETE_FAILED')
+      return { sourceId: registered.data }
+    },
+    fetchOnboardingPage(url, sourceType) {
+      return fetchOnboardingUrl(url, sourceType)
     },
   }
 }

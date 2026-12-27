@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHmac } from 'node:crypto'
 import { createApiApp, FixedWindowRateLimiter, type ApiReadiness, type ApiServices } from '../../src/server/api/app'
 import { verifyCreemWebhookSignature } from '../../src/server/billing/providers'
+import { fetchOnboardingUrl } from '../../src/server/onboarding/urlFetcher'
 import {
   verifyHubChallenge,
   verifyWhatsAppSignature,
@@ -48,8 +49,18 @@ function createServices(overrides: Partial<ApiServices> = {}): ApiServices {
       : null,
     dispatchCustomWebhook: async () => {},
     sendInboxMessage: async () => ({ messageId: 'wamid.sent', mode: 'live' }),
+    sendExecutiveBriefTest: async () => ({ mode: 'mock', format: 'text' }),
     createCheckout: async () => ({ checkoutId: 'checkout-1', checkoutUrl: 'https://pay.example.test/checkout' }),
     runSandbox: async () => ({ exitCode: 0, stdout: 'ok', stderr: '', durationMs: 3 }),
+    persistKnowledgeSource: async () => ({ sourceId: 'knowledge-source-1' }),
+    fetchOnboardingPage: async () => ({
+      url: 'https://public.example/menu',
+      title: 'Menu',
+      description: 'Public menu',
+      openGraphTitle: 'Menu',
+      openGraphDescription: 'Fresh items',
+      text: 'Menu\nCoffee - 18 SAR\nWorking hours: 9 AM - 5 PM',
+    }),
     ...overrides,
   }
 }
@@ -82,6 +93,31 @@ function whatsappPayload() {
 }
 
 describe('live Hono API webhooks and protected routes', () => {
+  it('authenticates and restricts executive brief test delivery to organization managers', async () => {
+    const sendExecutiveBriefTest = vi.fn().mockResolvedValue({ mode: 'mock', format: 'text' })
+    const app = createApiApp(createServices({ sendExecutiveBriefTest }))
+    const response = await app.request('/api/analytics/executive-brief/test', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ organizationId }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ mode: 'mock', format: 'text' })
+    expect(sendExecutiveBriefTest).toHaveBeenCalledWith({ organizationId })
+
+    const viewerApp = createApiApp(createServices({
+      getMembership: async () => ({ role: 'viewer' }),
+      sendExecutiveBriefTest,
+    }))
+    const viewerResponse = await viewerApp.request('/api/analytics/executive-brief/test', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ organizationId }),
+    })
+    expect(viewerResponse.status).toBe(403)
+    expect(sendExecutiveBriefTest).toHaveBeenCalledOnce()
+  })
+
   let env: Record<string, string | undefined>
   let consoleInfo: ReturnType<typeof vi.spyOn>
 
@@ -280,6 +316,69 @@ describe('live Hono API webhooks and protected routes', () => {
       })
       expect(response.status).toBe(200)
     }
+  })
+
+  it('authenticates URL ingestion and rejects SSRF targets before any fetch', async () => {
+    const app = createApiApp(createServices({
+      fetchOnboardingPage: (url, sourceType) => fetchOnboardingUrl(url, sourceType),
+    }))
+    const payload = JSON.stringify({
+      organizationId,
+      sourceType: 'website_url',
+      url: 'http://127.0.0.1/admin',
+    })
+    const unauthenticated = await app.request('/api/onboarding/ingest-url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    })
+    expect(unauthenticated.status).toBe(401)
+
+    const blocked = await app.request('/api/onboarding/ingest-url', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: payload,
+    })
+    expect(blocked.status).toBe(400)
+    expect(await blocked.json()).toEqual({ error: 'PRIVATE_URL_BLOCKED' })
+
+    const viewerApp = createApiApp(createServices({
+      getMembership: async () => ({ role: 'viewer' }),
+    }))
+    const forbidden = await viewerApp.request('/api/onboarding/ingest-url', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: payload,
+    })
+    expect(forbidden.status).toBe(403)
+  })
+
+  it('persists validated onboarding extraction through the audited-source service', async () => {
+    const persist = vi.fn(async () => ({ sourceId: 'knowledge-source-2' }))
+    const app = createApiApp(createServices({ persistKnowledgeSource: persist }))
+    const response = await app.request('/api/onboarding/ingest-url', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        organizationId,
+        sourceType: 'website_url',
+        url: 'https://public.example/menu',
+      }),
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      sourceId: string
+      items: Array<{ name: string; price: number | null }>
+      facts: Record<string, string>
+    }
+    expect(body.sourceId).toBe('knowledge-source-2')
+    expect(body.items[0]).toMatchObject({ name: 'Coffee', price: 18 })
+    expect(body.facts.working_hours).toContain('9 AM')
+    expect(persist).toHaveBeenCalledWith(expect.objectContaining({
+      accessToken: 'valid-token',
+      organizationId,
+      sourceType: 'website_url',
+    }))
   })
 
   it('applies the rate-limit hook without binding an HTTP port', async () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CommandBrainView,
   CRMWorkspace,
@@ -18,14 +18,16 @@ import { validateBlueprintInLab } from './lib/sandbox/blueprintLab'
 import { respondWithGuardrails, type StressCaseResult } from './lib/sandbox/stressTester'
 import { AgentAutomationView, BillingView, UnifiedInboxView } from './components/P2Views'
 import { useP2Workspace } from './lib/p2/useWorkspace'
+import { KnowledgeCard, MemoryLearningView, P3Overview, TimeMachineView } from './components/P3Views'
+import { loadPersistedCRMRecords } from './lib/crm/live'
 
-type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing'
+type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing' | 'memory' | 'timeMachine'
 type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
 const previewMode = !import.meta.env.VITE_SUPABASE_URL
   || !import.meta.env.VITE_SUPABASE_ANON_KEY
 
-const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' }> = [
+const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' | 'P3' }> = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦', priority: 'P1' },
   { id: 'brain', label: 'المهندس الذكي', icon: '✳', priority: 'P1' },
   { id: 'sandbox', label: 'مختبر الساندبوكس', icon: '⌘', priority: 'P1' },
@@ -38,6 +40,8 @@ const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' 
   { id: 'inbox', label: 'صندوق الوارد الموحد', icon: '◉', priority: 'P2' },
   { id: 'agents', label: 'فريق الوكلاء والأتمتة', icon: '⌘', priority: 'P2' },
   { id: 'billing', label: 'الاشتراك والفوترة', icon: '＄', priority: 'P2' },
+  { id: 'memory', label: 'الذاكرة والتعلم الذاتي', icon: '✧', priority: 'P3' },
+  { id: 'timeMachine', label: 'آلة الزمن والفروع', icon: '◷', priority: 'P3' },
 ]
 
 const seedRecords: CRMRecord[] = [
@@ -56,7 +60,7 @@ const seedEvents: TimelineEvent[] = [
 const initialSteps: SandboxStep[] = [
   { title: 'فحص مخطط البيانات', detail: 'التحقق من الكيانات والحقول', state: 'pending' },
   { title: 'فحص حواجز السياسات', detail: 'الخصم والاسترجاع والوعود', state: 'pending' },
-  { title: 'تشغيل اختبارات الشخصيات', detail: '5 سيناريوهات محلية', state: 'pending' },
+  { title: 'تشغيل اختبارات الشخصيات', detail: '10 سيناريوهات محلية', state: 'pending' },
   { title: 'تقييم الجاهزية', detail: 'تجميع النتائج والإصلاحات', state: 'pending' },
 ]
 
@@ -65,7 +69,8 @@ function App() {
   const [view, setView] = useState<ViewId>('overview')
   const [dark, setDark] = useState(true)
   const [logoFailed, setLogoFailed] = useState(false)
-  const [records, setRecords] = useState(seedRecords)
+  const [records, setRecords] = useState(previewMode ? seedRecords : [])
+  const [crmNotice, setCrmNotice] = useState('')
   const [events, setEvents] = useState(seedEvents)
   const [activeRecord, setActiveRecord] = useState<CRMRecord | null>(null)
   const [addingRecord, setAddingRecord] = useState(false)
@@ -81,6 +86,21 @@ function App() {
   const [readiness, setReadiness] = useState(0)
   const [personaResults, setPersonaResults] = useState<StressCaseResult[]>([])
   const [sandboxError, setSandboxError] = useState('')
+
+  useEffect(() => {
+    if (workspace.status !== 'ready' || !workspace.client || !workspace.organizationId) return
+    let active = true
+    void loadPersistedCRMRecords(workspace.client, workspace.organizationId)
+      .then((loaded) => {
+        if (!active) return
+        setRecords(loaded)
+        setCrmNotice('')
+      })
+      .catch((error: unknown) => {
+        if (active) setCrmNotice(error instanceof Error ? error.message : 'تعذر تحميل سجلات CRM.')
+      })
+    return () => { active = false }
+  }, [workspace.status, workspace.client, workspace.organizationId])
 
   const addEvent = (input: Omit<TimelineEvent, 'id' | 'time'>) => {
     setEvents((current) => [...current, {
@@ -261,7 +281,7 @@ function App() {
           ))}
           <div className="nav-divider" />
           <div className="nav-section-label">P2 · متاح للمعاينة</div>
-          {navItems.slice(9).map((item) => (
+          {navItems.slice(9, 12).map((item) => (
             <button
               key={item.id}
               className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
@@ -271,8 +291,16 @@ function App() {
             </button>
           ))}
           <div className="nav-divider" />
-          <div className="nav-section-label">P3+ · قريباً</div>
-          <button className="nav-item disabled" disabled><span className="nav-icon">◫</span><span>التحليلات المتقدمة</span><small>قريباً</small></button>
+          <div className="nav-section-label">P3 · متاح للمعاينة</div>
+          {navItems.slice(12).map((item) => (
+            <button
+              key={item.id}
+              className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
+              onClick={() => setView(item.id)}
+            >
+              <span className="nav-icon">{item.icon}</span><span>{item.label}</span><small>P3</small>
+            </button>
+          ))}
         </nav>
         <button className="theme-toggle" onClick={() => setDark((value) => !value)}>
           <span>{dark ? '☀' : '☾'}</span>{dark ? 'الوضع الفاتح' : 'الوضع الداكن'}
@@ -288,7 +316,7 @@ function App() {
           </div>
         </header>
 
-        {view === 'overview' && <Overview />}
+        {view === 'overview' && <P3Overview key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
         {view === 'brain' && <CommandBrainView
           blueprint={blueprint}
           facts={businessFacts}
@@ -297,8 +325,20 @@ function App() {
           onFactsChange={setBusinessFacts}
           onGenerate={handleBlueprintGeneration}
         />}
+        {view === 'brain' && <KnowledgeCard workspace={workspace} />}
+        {view === 'memory' && <MemoryLearningView key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        {view === 'timeMachine' && <TimeMachineView key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} blueprint={blueprint} readiness={readiness} workspace={workspace} />}
         {view === 'sandbox' && <SandboxLab running={sandboxRunning} steps={sandboxSteps} readiness={readiness} personas={personaResults} error={sandboxError} onRun={() => void startSandbox()} />}
-        {view === 'crm' && <CRMWorkspace records={records} activities={events} stages={stageLabels} fields={blueprint.crm.fields} onMove={moveRecord} onOpen={setActiveRecord} onAdd={() => setAddingRecord(true)} />}
+        {view === 'crm' && <CRMWorkspace key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} records={records} activities={events} stages={stageLabels} fields={blueprint.crm.fields} onMove={moveRecord} onOpen={setActiveRecord} onAdd={() => setAddingRecord(true)} workspace={workspace} loadNotice={crmNotice} onMerged={async () => {
+          if (workspace.status === 'ready' && workspace.client && workspace.organizationId) {
+            try {
+              setRecords(await loadPersistedCRMRecords(workspace.client, workspace.organizationId))
+              setCrmNotice('')
+            } catch (error) {
+              setCrmNotice(error instanceof Error ? error.message : 'تم الدمج لكن تعذر تحديث العرض.')
+            }
+          }
+        }} />}
         {view === 'simulator' && <OmnichannelSimulator records={records} stages={stageLabels} fields={blueprint.crm.fields} onSend={sendSimulatorMessage} respond={(text) => respondWithGuardrails(blueprint, text)} />}
         {view === 'members' && <Members />}
         {view === 'vault' && <Vault />}
@@ -340,25 +380,6 @@ function NewRecordDialog({ fields, onClose, onSave }: {
           <button className="primary">حفظ السجل</button>
         </form>
       </section>
-    </div>
-  )
-}
-
-function Overview() {
-  const gates = [
-    ['مخططات قاعدة البيانات', true],
-    ['عزل المستأجرين وRLS', true],
-    ['عمليات RPC المحمية', true],
-    ['خزنة مفاتيح مشفرة', true],
-    ['سجل تدقيق غير قابل للتعديل', true],
-  ] as const
-  return (
-    <div className="content-grid">
-      <section className="card readiness"><div><span className="status-dot" /><span>حالة الجاهزية P1</span></div><strong>قيد التنفيذ</strong><p>Command Brain · المختبر · CRM الديناميكي · محاكي القنوات</p></section>
-      <section className="card stat"><span>سجلات CRM التجريبية</span><strong>04</strong><small>أربع مراحل مهيأة</small></section>
-      <section className="card stat"><span>اختبارات الشخصية</span><strong>05</strong><small>محاكاة محلية فقط</small></section>
-      <section className="card gate-list"><h2>أساس P0</h2>{gates.map(([label, ready]) => <div className="gate-row" key={label}><span className={ready ? 'check ready' : 'check'}>{ready ? '✓' : '○'}</span><span>{label}</span></div>)}</section>
-      <section className="card scope-card"><h2>حدود النطاق</h2><p>المحاكي لا يتصل بخدمات WhatsApp/Meta، ولا يشغّل تدفقات مباشرة أو بوابات دفع.</p><span>P2+ ما زال مقفلاً</span></section>
     </div>
   )
 }

@@ -1,5 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { z } from 'zod'
 import { SUBSCRIPTION_PLANS, TOKEN_TOPUP_PACKS } from '../lib/billing/plans'
+import { createInternalConversationNote, parseInternalMentions, type OrganizationMentionMember } from '../lib/team/internalNotes'
+import { assignTeamAgent, parseRoutingStrategy, type RoutingAgent, type RoutingLanguage, type RoutingStrategy } from '../lib/team/routing'
+import { evaluateSlaStatus, formatSlaCountdown, formatSlaStatus, type SlaTimerState } from '../lib/team/sla'
 import {
   callP2Api,
   loadInboxConversations,
@@ -35,6 +39,344 @@ const MODE_LABELS: Record<UiMode, string> = {
   shadow: 'Shadow · مراجعة قبل الإرسال',
   autopilot: 'Auto-Pilot · إرسال تلقائي',
   human_takeover: 'Human Takeover · بيد الفريق',
+}
+
+const organizationMemberSchema = z.object({ user_id: z.string().uuid() })
+const profileSchema = z.object({ id: z.string().uuid(), full_name: z.string().nullable() })
+const routingRuleSchema = z.object({
+  strategy: z.enum(['round_robin', 'specialty', 'language']),
+  agent_configs: z.array(z.object({
+    user_id: z.string().uuid(),
+    name: z.string().optional(),
+    is_active: z.boolean().default(true),
+    specialties: z.array(z.enum(['sales', 'support', 'booking', 'followup', 'vip'])).default([]),
+    languages: z.array(z.enum(['saudi_najdi', 'saudi_hijazi', 'emirati', 'kuwaiti', 'egyptian', 'levantine', 'english', 'spanish'])).default([]),
+  })),
+  last_assigned_user_id: z.string().uuid().nullable().optional(),
+})
+const teamSlaPolicySchema = z.object({
+  id: z.string().uuid(),
+  first_response_minutes: z.number(),
+  resolution_minutes: z.number(),
+})
+const teamSlaTimerSchema = z.object({
+  first_response_due_at: z.string(),
+  first_responded_at: z.string().nullable(),
+  resolution_due_at: z.string(),
+  resolved_at: z.string().nullable(),
+  updated_at: z.string(),
+})
+
+function TeamCollaborationPanel({
+  demo,
+  workspace,
+  conversationId,
+  conversationCreatedAt,
+  customerName,
+  assignedUserId,
+}: {
+  demo: boolean
+  workspace: P2Workspace
+  conversationId?: string
+  conversationCreatedAt?: string
+  customerName: string
+  assignedUserId?: string | null
+}) {
+  const [members, setMembers] = useState<OrganizationMentionMember[]>(() =>
+    demo ? [{ id: 'preview-user', username: 'sara', displayName: 'سارة' }] : [])
+  const [agents, setAgents] = useState<RoutingAgent[]>(() =>
+    demo ? [{ userId: 'preview-user', name: 'سارة', isActive: true, specialties: ['sales'], languages: ['saudi_najdi'] }] : [])
+  const [currentAssigneeId, setCurrentAssigneeId] = useState<string | null>(() =>
+    demo ? 'preview-user' : assignedUserId ?? null)
+  const [strategy, setStrategy] = useState<RoutingStrategy>('round_robin')
+  const [language, setLanguage] = useState<RoutingLanguage>('saudi_najdi')
+  const [lastAssignedUserId, setLastAssignedUserId] = useState<string | null>(null)
+  const [notes, setNotes] = useState<Array<{ id: string; author: string; body: string; createdAt: string }>>(() =>
+    demo ? [{ id: 'preview-note', author: 'الفريق', body: 'ملاحظة داخلية تجريبية: راجع توفر المخزون قبل الرد.', createdAt: new Date().toISOString() }] : [])
+  const [noteBody, setNoteBody] = useState('')
+  const [timer, setTimer] = useState<SlaTimerState | null>(() => demo ? {
+    startedAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    firstResponseDueAt: new Date(Date.now() + 2 * 60_000).toISOString(),
+    firstRespondedAt: null,
+    resolutionDueAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+    resolvedAt: null,
+  } : null)
+  const [policyId, setPolicyId] = useState('')
+  const [policyMinutes, setPolicyMinutes] = useState<{ first: number; resolution: number } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  useEffect(() => {
+    if (demo) return
+    if (workspace.status !== 'ready' || !workspace.client || !workspace.organizationId || !conversationId) return
+    let active = true
+    const load = async () => {
+      const { data: memberRows, error: memberError } = await workspace.client!
+        .from('organization_members').select('user_id').eq('organization_id', workspace.organizationId!)
+      if (memberError) throw new Error('TEAM_MEMBERS_LOAD_FAILED')
+      const parsedMembers = organizationMemberSchema.array().parse(memberRows)
+      const ids = parsedMembers.map((member) => member.user_id)
+      const { data: profileRows, error: profileError } = ids.length
+        ? await workspace.client!.from('profiles').select('id, full_name').in('id', ids)
+        : { data: [], error: null }
+      if (profileError) throw new Error('TEAM_PROFILES_LOAD_FAILED')
+      const profiles = profileSchema.array().parse(profileRows ?? [])
+      const nextMembers = parsedMembers.map((member) => {
+        const name = profiles.find((profile) => profile.id === member.user_id)?.full_name ?? member.user_id.slice(0, 8)
+        return { id: member.user_id, username: name.replace(/\s+/g, ''), displayName: name }
+      })
+      const [{ data: ruleRow, error: ruleError }, { data: noteRows, error: noteError },
+        { data: timerRow, error: timerError }, { data: policyRows, error: policyError }] = await Promise.all([
+        workspace.client!.from('team_routing_rules').select('strategy, agent_configs, last_assigned_user_id')
+          .eq('organization_id', workspace.organizationId!).eq('is_active', true).maybeSingle(),
+        workspace.client!.from('conversation_internal_notes').select('id, author_user_id, body, created_at')
+          .eq('organization_id', workspace.organizationId!).eq('conversation_id', conversationId).order('created_at', { ascending: true }),
+        workspace.client!.from('sla_timers').select('first_response_due_at, first_responded_at, resolution_due_at, resolved_at, updated_at')
+          .eq('organization_id', workspace.organizationId!).eq('conversation_id', conversationId).maybeSingle(),
+        workspace.client!.from('sla_policies').select('id, first_response_minutes, resolution_minutes')
+          .eq('organization_id', workspace.organizationId!).eq('is_active', true).order('updated_at', { ascending: false }).limit(1),
+      ])
+      if (ruleError || noteError || timerError || policyError) throw new Error('TEAM_COLLABORATION_LOAD_FAILED')
+      const rule = ruleRow ? routingRuleSchema.parse(ruleRow) : null
+      const policy = teamSlaPolicySchema.array().parse(policyRows ?? [])[0]
+      const memberById = new Map(nextMembers.map((member) => [member.id, member]))
+      const nextAgents = rule
+        ? rule.agent_configs.flatMap((agent) => {
+          const member = memberById.get(agent.user_id)
+          return member ? [{
+            userId: agent.user_id,
+            name: agent.name ?? member.displayName ?? agent.user_id.slice(0, 8),
+            isActive: agent.is_active,
+            specialties: agent.specialties,
+            languages: agent.languages,
+          }] : []
+        })
+        : nextMembers.map((member) => ({
+          userId: member.id,
+          name: member.displayName ?? member.id.slice(0, 8),
+          isActive: true,
+          specialties: [],
+          languages: [],
+        }))
+      const parsedNotes = z.array(z.object({
+        id: z.string().uuid(), author_user_id: z.string().uuid(), body: z.string(), created_at: z.string(),
+      })).parse(noteRows).map((note) => ({
+        id: note.id,
+        author: memberById.get(note.author_user_id)?.displayName ?? 'عضو الفريق',
+        body: note.body,
+        createdAt: note.created_at,
+      }))
+      if (!active) return
+      setMembers(nextMembers)
+      setCurrentAssigneeId(assignedUserId ?? null)
+      setAgents(nextAgents)
+      setStrategy(rule?.strategy ?? 'round_robin')
+      setLastAssignedUserId(rule?.last_assigned_user_id ?? null)
+      setNotes(parsedNotes)
+      setPolicyId(policy?.id ?? '')
+      setPolicyMinutes(policy
+        ? { first: policy.first_response_minutes, resolution: policy.resolution_minutes }
+        : null)
+      setTimer(timerRow
+        ? {
+        startedAt: timerRow.updated_at,
+          ...teamSlaTimerSchema.parse(timerRow),
+          firstResponseDueAt: timerRow.first_response_due_at,
+          firstRespondedAt: timerRow.first_responded_at,
+          resolutionDueAt: timerRow.resolution_due_at,
+          resolvedAt: timerRow.resolved_at,
+        }
+        : null)
+    }
+    void load().catch((error: unknown) => {
+      if (active) setNotice(error instanceof Error ? error.message : 'تعذر تحميل تعاون الفريق.')
+    })
+    return () => { active = false }
+  }, [demo, workspace.status, workspace.client, workspace.organizationId, conversationId, conversationCreatedAt, assignedUserId])
+
+  const submitNote = async (event: FormEvent) => {
+    event.preventDefault()
+    const body = noteBody.trim()
+    if (!body) return
+    setBusy(true)
+    setNotice('')
+    try {
+      if (demo) {
+        setNotes((current) => [...current, {
+          id: crypto.randomUUID(), author: 'أنت', body, createdAt: new Date().toISOString(),
+        }])
+        setNoteBody('')
+        setNotice('ملاحظة داخلية للمعاينة فقط؛ لم تدخل في مسار الرسائل الصادرة.')
+        return
+      }
+      if (!workspace.client || !workspace.organizationId || !conversationId) throw new Error('INTERNAL_NOTE_CONTEXT_REQUIRED')
+      const result = await createInternalConversationNote({
+        client: workspace.client,
+        organizationId: workspace.organizationId,
+        conversationId,
+        body,
+        members,
+      })
+      setNotes((current) => [...current, {
+        id: result.id,
+        author: 'أنت',
+        body,
+        createdAt: new Date().toISOString(),
+      }])
+      setNoteBody('')
+      setNotice(result.mentions.unknownHandles.length
+        ? `حُفظت الملاحظة؛ لم يتم العثور على: ${result.mentions.unknownHandles.join('، ')}`
+        : 'حُفظت الملاحظة وأُرسلت تنبيهات الأعضاء المذكورين.')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'تعذر حفظ الملاحظة.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveStrategy = async () => {
+    if (demo) {
+      setNotice('تغيير استراتيجية توجيه تجريبي محلي فقط.')
+      return
+    }
+    if (!workspace.client || !workspace.organizationId) return
+    setBusy(true)
+    try {
+      const { error } = await workspace.client.rpc('upsert_team_routing_rule', {
+        p_org_id: workspace.organizationId,
+        p_strategy: strategy,
+        p_agent_configs: agents.map((agent) => ({
+          user_id: agent.userId, name: agent.name, is_active: agent.isActive,
+          specialties: agent.specialties, languages: agent.languages,
+        })),
+        p_is_active: true,
+      })
+      if (error) throw new Error('TEAM_ROUTING_SAVE_FAILED')
+      setNotice('تم حفظ قاعدة التوجيه عبر RPC.')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'تعذر حفظ قاعدة التوجيه.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const assignConversation = async () => {
+    if (!conversationId) return
+    if (demo) {
+      const assignment = assignTeamAgent({
+        strategy, agents, lastAssignedUserId, specialty: 'sales', language,
+      })
+      if (!assignment.agent) {
+        setNotice('لا يوجد عضو نشط متاح للتوجيه.')
+        return
+      }
+      setLastAssignedUserId(assignment.agent.userId)
+      setCurrentAssigneeId(assignment.agent.userId)
+      setNotice(`تم تعيين ${assignment.agent.name} في المعاينة فقط.`)
+      return
+    }
+    if (!workspace.client || !workspace.organizationId) return
+    setBusy(true)
+    try {
+      const { data: assignedUserId, error } = await workspace.client.rpc('assign_conversation_by_team_rule', {
+        p_org_id: workspace.organizationId,
+        p_conversation_id: conversationId,
+        p_specialty: 'sales',
+        p_language: language,
+      })
+      if (error || typeof assignedUserId !== 'string') throw new Error('CONVERSATION_ASSIGNMENT_FAILED')
+      setLastAssignedUserId(assignedUserId)
+      setCurrentAssigneeId(assignedUserId)
+      const name = agents.find((agent) => agent.userId === assignedUserId)?.name ?? assignedUserId.slice(0, 8)
+      setNotice(`تم توجيه المحادثة إلى ${name}.`)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'تعذر تعيين المحادثة.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startSla = async () => {
+    if (demo) {
+      setNotice('مؤقت SLA تجريبي محلي فقط.')
+      return
+    }
+    if (!workspace.client || !workspace.organizationId || !conversationId || !policyId || !policyMinutes) {
+      setNotice('أضف سياسة SLA نشطة قبل بدء المؤقت.')
+      return
+    }
+    const started = Date.now()
+    const firstResponseDueAt = new Date(started + policyMinutes.first * 60_000).toISOString()
+    const resolutionDueAt = new Date(started + policyMinutes.resolution * 60_000).toISOString()
+    setBusy(true)
+    try {
+      const { data, error } = await workspace.client.rpc('upsert_sla_timer', {
+        p_org_id: workspace.organizationId,
+        p_conversation_id: conversationId,
+        p_policy_id: policyId,
+        p_first_response_due_at: firstResponseDueAt,
+        p_resolution_due_at: resolutionDueAt,
+        p_status: 'on_track',
+      })
+      if (error || typeof data !== 'string') throw new Error('SLA_TIMER_CREATE_FAILED')
+      setTimer({
+        startedAt: new Date(started).toISOString(),
+        firstResponseDueAt,
+        firstRespondedAt: null,
+        resolutionDueAt,
+        resolvedAt: null,
+      })
+      setNotice('بدأ مؤقت SLA للمحادثة.')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'تعذر بدء مؤقت SLA.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const slaStatus = timer ? evaluateSlaStatus(timer, now) : null
+  const mentions = parseInternalMentions(noteBody, members)
+  return (
+    <section className="team-collaboration-panel">
+      <div className="team-routing-controls">
+        <span className="team-private-badge">🔒 داخلية فقط — لا تُرسل للعميل!</span>
+        <label>التوجيه
+          <select value={strategy} onChange={(event) => setStrategy(parseRoutingStrategy(event.target.value))}>
+            <option value="round_robin">Round-Robin</option><option value="specialty">التخصص</option><option value="language">اللغة</option>
+          </select>
+        </label>
+        {strategy === 'language' && <label>اللهجة
+          <select value={language} onChange={(event) => setLanguage(event.target.value as RoutingLanguage)}>
+            {['saudi_najdi', 'saudi_hijazi', 'emirati', 'kuwaiti', 'egyptian', 'levantine', 'english', 'spanish'].map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>}
+        <span className="assigned-agent-badge">المعيّن: {members.find((member) => member.id === currentAssigneeId)?.displayName ?? 'غير معيّن'}</span>
+        <button className="secondary-button" disabled={busy || (!demo && !['owner', 'manager'].includes(workspace.role ?? ''))} onClick={() => void saveStrategy()}>حفظ القاعدة</button>
+        <button className="secondary-button" disabled={busy || !conversationId} onClick={() => void assignConversation()}>توجيه الآن</button>
+        {slaStatus
+          ? <span className={`sla-badge sla-${slaStatus}`}>{formatSlaStatus(slaStatus)} · {formatSlaCountdown(timer!.resolutionDueAt, now)}</span>
+          : <button className="text-button" disabled={busy || !conversationId} onClick={() => void startSla()}>بدء مؤقت SLA</button>}
+      </div>
+      <div className="internal-notes-panel">
+        <h3>🔒 ملاحظات داخلية سرية · @Mentions</h3>
+        {notes.map((note) => <article className="internal-note" key={note.id}>
+          <strong>{note.author}</strong><p>{note.body}</p><small>{new Date(note.createdAt).toLocaleString('ar')}</small>
+        </article>)}
+        <form onSubmit={(event) => void submitNote(event)}>
+          <textarea maxLength={4_000} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={`ملاحظة للفريق حول ${customerName}… استخدم @اسم العضو`} />
+          {mentions.unknownHandles.length > 0 && <small className="mention-warning">أسماء غير معروفة: {mentions.unknownHandles.join('، ')}</small>}
+          <button className="secondary-button" disabled={busy || !noteBody.trim()}>إضافة ملاحظة داخلية</button>
+        </form>
+      </div>
+      {notice && <p className="inbox-notice" role="status">{notice}</p>}
+    </section>
+  )
 }
 
 export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace: P2Workspace }) {
@@ -302,6 +644,14 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
             <span className="agent-pill">{contact.agent}</span>
           </header>
           {displayedMode === 'human_takeover' && selectedConversation && <div className="escalation-banner"><strong>تحتاج هذه المحادثة إلى تدخل بشري</strong><span>تم إيقاف الإرسال الآلي لحماية تجربة العميل.</span></div>}
+          {(demo || selectedConversation) && <TeamCollaborationPanel
+            demo={demo}
+            workspace={workspace}
+            conversationId={selectedConversation?.id ?? (demo ? activeContactId : undefined)}
+            conversationCreatedAt={selectedConversation?.created_at}
+            customerName={contact.name}
+            assignedUserId={selectedConversation?.assigned_user_id}
+          />}
           <div className="thread-messages">
             {demo ? (
               <>

@@ -162,6 +162,32 @@ describe('WhatsApp webhook and control modes', () => {
       .toThrow('WHATSAPP_CLOUD_CREDENTIALS_INCOMPLETE')
   })
 
+  it('uploads and sends executive brief audio, with a credential-free dry-run path', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const client = createWhatsAppCloudClient({
+      accessToken: 'meta-token',
+      phoneNumberId: 'phone-1',
+      fetcher: async (input, init) => {
+        calls.push({ url: String(input), init })
+        return String(input).endsWith('/media')
+          ? new Response(JSON.stringify({ id: 'media-1' }))
+          : new Response(JSON.stringify({ messages: [{ id: 'wamid-audio' }] }))
+      },
+    })
+    await expect(client.sendAudio('15550001', new Uint8Array([1, 2, 3])))
+      .resolves.toMatchObject({ messageId: 'wamid-audio', mode: 'live' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]?.init?.body).toBeInstanceOf(FormData)
+    expect(JSON.parse(String(calls[1]?.init?.body))).toMatchObject({
+      type: 'audio',
+      audio: { id: 'media-1' },
+    })
+    await expect(createWhatsAppCloudClient().sendAudio('15550001', new Uint8Array([1])))
+      .resolves.toMatchObject({ mode: 'mock' })
+    await expect(client.sendAudio('15550001', new Uint8Array(), 'audio/mpeg'))
+      .rejects.toThrow('WHATSAPP_AUDIO_INPUT_INVALID')
+  })
+
   it('creates a Shadow draft, escalates anger and VIPs, and supports approval and handback', async () => {
     const store = new RecordingWorkflowStore()
     const sent: string[] = []

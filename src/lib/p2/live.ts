@@ -19,9 +19,11 @@ export interface InboxConversation {
   contact_name: string | null
   control_mode: 'shadow' | 'autopilot' | 'human_takeover'
   human_takeover_until: string | null
+  assigned_user_id: string | null
   lead_score: number
   lead_temperature: 'hot' | 'warm' | 'cold'
   lead_score_reasons: string[]
+  created_at: string
   updated_at: string
 }
 
@@ -44,9 +46,11 @@ const conversationSchema = z.object({
   contact_name: z.string().nullable(),
   control_mode: z.enum(['shadow', 'autopilot', 'human_takeover']),
   human_takeover_until: z.string().nullable(),
+  assigned_user_id: z.string().uuid().nullable(),
   lead_score: z.number(),
   lead_temperature: z.enum(['hot', 'warm', 'cold']),
   lead_score_reasons: z.array(z.string()),
+  created_at: z.string(),
   updated_at: z.string(),
 })
 
@@ -135,7 +139,7 @@ export async function loadInboxConversations(
 ): Promise<InboxConversation[]> {
   const { data, error } = await client
     .from('conversations')
-    .select('id, external_contact_id, contact_name, control_mode, human_takeover_until, lead_score, lead_temperature, lead_score_reasons, updated_at')
+    .select('id, external_contact_id, contact_name, control_mode, human_takeover_until, assigned_user_id, lead_score, lead_temperature, lead_score_reasons, created_at, updated_at')
     .eq('organization_id', organizationId)
     .order('updated_at', { ascending: false })
   if (error) throw new Error('INBOX_CONVERSATIONS_LOAD_FAILED')

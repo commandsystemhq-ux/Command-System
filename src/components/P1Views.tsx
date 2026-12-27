@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   ARABIC_DIALECT_OPTIONS,
   extractBusinessFacts,
@@ -11,6 +11,10 @@ import {
 import type { ArabicDialect, SystemBlueprint } from '../lib/brain/systemBlueprint'
 import type { GuardrailReply } from '../lib/sandbox/stressTester'
 import { MANDATORY_PILLARS } from './p1Constants'
+import { buildMergePreview, findDuplicateGroups, mergeDuplicateRecord, type DuplicateMatch } from '../lib/crm/duplicateMerger'
+import { evaluateFormula } from '../lib/crm/formulas'
+import { computeRollup, resolveRelatedRecords, type CRMRelationReference } from '../lib/crm/relationsAndRollups'
+import type { P2Workspace } from '../lib/p2/live'
 
 export type Channel = 'whatsapp' | 'instagram' | 'web'
 export type CRMStage = string
@@ -24,6 +28,7 @@ export type CRMRecord = {
   scheduledAt?: string
   value: string
   data?: Record<string, unknown>
+  persisted?: boolean
 }
 export type TimelineEvent = {
   id: string
@@ -357,20 +362,63 @@ export function CRMWorkspace({
   onMove,
   onOpen,
   onAdd,
+  workspace,
+  onMerged,
+  loadNotice,
 }: {
   records: CRMRecord[]
   activities: TimelineEvent[]
   stages: Array<{ key: CRMStage; label: string }>
-  fields: Array<{ key: string; labelAr: string }>
+  fields: Array<{ key: string; labelAr: string; type?: string }>
   onMove: (recordId: string, stage: CRMStage) => void
   onOpen: (record: CRMRecord) => void
   onAdd: () => void
+  workspace?: P2Workspace
+  onMerged?: (primaryId: string, duplicateId: string) => void | Promise<void>
+  loadNotice?: string
 }) {
-  const [mode, setMode] = useState<'grid' | 'kanban' | 'calendar'>('kanban')
+  const [mode, setMode] = useState<'grid' | 'kanban' | 'calendar' | 'gallery' | 'map' | 'timeline'>('kanban')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [sortMode, setSortMode] = useState<'recent' | 'name'>('recent')
   const [dragged, setDragged] = useState<string | null>(null)
+  const [formula, setFormula] = useState('SUM(1, 2)')
+  const [rollupOperation, setRollupOperation] = useState<'count' | 'sum' | 'avg' | 'min' | 'max'>('count')
+  const [rollupField, setRollupField] = useState('amount')
+  const [relationKey, setRelationKey] = useState('related')
+  const [relations, setRelations] = useState<CRMRelationReference[]>([])
+  const [relationError, setRelationError] = useState('')
+  const [duplicateGroup, setDuplicateGroup] = useState<DuplicateMatch | null>(null)
+  const [duplicateId, setDuplicateId] = useState('')
+  const [duplicateNotice, setDuplicateNotice] = useState('')
+  useEffect(() => {
+    const client = workspace?.client
+    const organizationId = workspace?.organizationId
+    if (workspace?.status !== 'ready' || !client || !organizationId) {
+      return
+    }
+    let active = true
+    void (async () => {
+      try {
+        const { data, error } = await client
+          .from('crm_relations')
+          .select('organization_id, source_record_id, target_record_id, relation_key')
+          .eq('organization_id', organizationId)
+        if (error) throw new Error('CRM_RELATIONS_LOAD_FAILED')
+        if (!active) return
+        setRelations((data ?? []).map((row) => ({
+          organizationId: row.organization_id,
+          sourceRecordId: row.source_record_id,
+          targetRecordId: row.target_record_id,
+          relationKey: row.relation_key,
+        })))
+        setRelationError('')
+      } catch (error) {
+        if (active) setRelationError(error instanceof Error ? error.message : 'تعذر تحميل العلاقات.')
+      }
+    })()
+    return () => { active = false }
+  }, [workspace?.status, workspace?.client, workspace?.organizationId])
   const filtered = records.filter((record) =>
     `${record.title} ${record.contactName} ${record.phone}`.toLowerCase().includes(query.toLowerCase())
     && (filter === 'all' || record.channel === filter),
@@ -382,6 +430,106 @@ export function CRMWorkspace({
   const firstDay = new Date(date.getFullYear(), date.getMonth(), 1).getDay()
   const days = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
   const monthLabel = new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric' }).format(date)
+  const rollupFields = fields.filter((field) => field.type === 'number' || field.type === 'date')
+  const relationKeys = Array.from(new Set(['related', ...relations.map((relation) => relation.relationKey)]))
+  const duplicateCandidates = workspace?.status === 'ready'
+    ? visible.filter((record) => record.persisted)
+    : visible
+  const organizationByRecordId = Object.fromEntries(duplicateCandidates.map((record) => [
+    record.id,
+    workspace?.organizationId ?? 'preview-org',
+  ]))
+  const duplicateGroups = findDuplicateGroups(duplicateCandidates, organizationByRecordId)
+  const selectedDuplicate = duplicateGroup?.duplicates.find((record) => record.id === duplicateId)
+  const mergePreview = duplicateGroup && selectedDuplicate
+    ? buildMergePreview(duplicateGroup.primary, selectedDuplicate)
+    : null
+  const openDuplicateGroup = (group: DuplicateMatch) => {
+    setDuplicateGroup(group)
+    setDuplicateId(group.duplicates[0]?.id ?? '')
+    setDuplicateNotice('')
+  }
+  const mergeSelectedDuplicate = async () => {
+    if (!duplicateGroup || !selectedDuplicate) return
+    if (!workspace?.client || !workspace.organizationId) {
+      setDuplicateNotice('معاينة فقط: لم يتم تنفيذ دمج أو تغيير بيانات.')
+      return
+    }
+    try {
+      await mergeDuplicateRecord(workspace.client, {
+        organizationId: workspace.organizationId,
+        primaryRecordId: duplicateGroup.primary.id,
+        duplicateRecordId: selectedDuplicate.id,
+        matchReason: duplicateGroup.matchReasons.join(','),
+      })
+      await onMerged?.(duplicateGroup.primary.id, selectedDuplicate.id)
+      setDuplicateNotice('تم الدمج وحُفظ سجل النسخة المؤرشفة.')
+    } catch (error) {
+      setDuplicateNotice(error instanceof Error ? error.message : 'تعذر دمج السجل.')
+    }
+  }
+  const formulaValue = (record: CRMRecord): string => {
+    try {
+      const result = evaluateFormula(formula, {
+        ...(record.data ?? {}),
+        id: record.id,
+        name: record.contactName,
+        title: record.title,
+        phone: record.phone,
+      })
+      return result === null ? '—' : String(result)
+    } catch {
+      return 'صيغة غير صالحة'
+    }
+  }
+  const relationCount = (record: CRMRecord): number => {
+    const linkedIds = Array.isArray(record.data?.relatedRecordIds)
+      ? record.data.relatedRecordIds.filter((value): value is string => typeof value === 'string')
+      : []
+    const databaseLinks = resolveRelatedRecords({
+      recordId: record.id,
+      organizationId: workspace?.organizationId ?? 'preview-org',
+      records: records.map((candidate) => ({
+        id: candidate.id,
+        organizationId: workspace?.organizationId ?? 'preview-org',
+        data: candidate.data ?? {},
+      })),
+      relations,
+    })
+    return new Set([...databaseLinks.map((item) => item.id), ...linkedIds]).size
+  }
+  const rollupValue = (record: CRMRecord): number => computeRollup({
+    recordId: record.id,
+    organizationId: workspace?.organizationId ?? 'preview-org',
+    relationKey,
+    field: rollupOperation === 'count' ? undefined : rollupField,
+    operation: rollupOperation,
+    records: records.map((candidate) => ({
+      id: candidate.id,
+      organizationId: workspace?.organizationId ?? 'preview-org',
+      data: candidate.data ?? {},
+    })),
+    relations: [...relations, ...records.flatMap((candidate) => {
+      const linked = Array.isArray(candidate.data?.relatedRecordIds)
+        ? candidate.data.relatedRecordIds.filter((value): value is string => typeof value === 'string')
+        : []
+      return linked.map((targetRecordId) => ({
+        organizationId: workspace?.organizationId ?? 'preview-org',
+        sourceRecordId: candidate.id,
+        targetRecordId,
+        relationKey: 'related',
+      }))
+    })],
+  })
+  const getMapPosition = (record: CRMRecord, index: number): { x: number; y: number; city: string } => {
+    const city = String(record.data?.city ?? record.data?.branch ?? '')
+    const known: Record<string, [number, number]> = {
+      'الرياض': [0.67, 0.4], 'جدة': [0.31, 0.54], 'مكة': [0.35, 0.61],
+      'الدمام': [0.82, 0.48], 'دبي': [0.79, 0.66], 'القاهرة': [0.24, 0.72],
+    }
+    const coordinate = known[city] ?? [0.2 + ((index * 37) % 60) / 100, 0.2 + ((index * 23) % 55) / 100]
+    return { x: coordinate[0] * 700, y: coordinate[1] * 320, city: city || 'موقع غير محدد' }
+  }
 
   return (
     <section className="card crm-workspace">
@@ -391,10 +539,15 @@ export function CRMWorkspace({
       </div>
       <div className="crm-controls">
         <div className="view-switch">
-          {([['grid', 'جدول ذكي'], ['kanban', 'كانبان'], ['calendar', 'التقويم']] as const).map(([key, label]) => (
+          {([
+            ['grid', 'جدول ذكي'], ['kanban', 'كانبان'], ['calendar', 'التقويم'],
+            ['gallery', 'معرض'], ['map', 'خريطة'], ['timeline', 'الجدول الزمني'],
+          ] as const).map(([key, label]) => (
             <button className={mode === key ? 'selected' : ''} key={key} onClick={() => setMode(key)}>{label}</button>
           ))}
         </div>
+        {loadNotice && <p className="p3-notice" role="status">{loadNotice}</p>}
+        {relationError && <p className="p3-notice" role="status">{relationError}</p>}
         <input aria-label="بحث في العملاء" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث عن عميل أو سجل..." />
         <select aria-label="تصفية القناة" value={filter} onChange={(event) => setFilter(event.target.value)}>
           <option value="all">كل القنوات</option><option value="whatsapp">WhatsApp</option>
@@ -403,24 +556,50 @@ export function CRMWorkspace({
         <select aria-label="ترتيب السجلات" value={sortMode} onChange={(event) => setSortMode(event.target.value as 'recent' | 'name')}>
           <option value="recent">الأحدث</option><option value="name">حسب الاسم</option>
         </select>
+        <button className="secondary-button" onClick={() => duplicateGroups[0] && openDuplicateGroup(duplicateGroups[0])}>
+          كشف ودمج المكررين · {duplicateGroups.length}
+        </button>
       </div>
 
       {mode === 'grid' && (
+        <>
+        <div className="crm-grid-computations">
+          <label className="crm-formula-input">صيغة آمنة (AST)
+            <input value={formula} maxLength={2_000} onChange={(event) => setFormula(event.target.value)} />
+          </label>
+          <label>Rollup
+            <select value={rollupOperation} onChange={(event) => setRollupOperation(event.target.value as typeof rollupOperation)}>
+              {(['count', 'sum', 'avg', 'min', 'max'] as const).map((operation) => <option key={operation} value={operation}>{operation}</option>)}
+            </select>
+          </label>
+          <label>علاقة
+            <select value={relationKey} onChange={(event) => setRelationKey(event.target.value)}>
+              {relationKeys.map((key) => <option key={key} value={key}>{key}</option>)}
+            </select>
+          </label>
+          {rollupOperation !== 'count' && <label>حقل رقمي
+            <select value={rollupField} onChange={(event) => setRollupField(event.target.value)}>
+              {rollupFields.map((field) => <option key={field.key} value={field.key}>{field.labelAr}</option>)}
+            </select>
+          </label>}
+        </div>
         <div className="crm-table">
-          <div className="crm-table-head" style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(3, minmax(75px, .8fr))` }}>
+          <div className="crm-table-head" style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(6, minmax(75px, .8fr))` }}>
             <span>العميل / الفرصة</span>
             {fields.map((field) => <span key={field.key}>{field.labelAr}</span>)}
-            <span>الحالة</span><span>القناة</span><span>القيمة</span>
+            <span>العلاقات</span><span>Rollup · {rollupOperation}</span><span>Formula</span><span>الحالة</span><span>القناة</span><span>القيمة</span>
           </div>
           {visible.map((record) => (
-            <button className="crm-table-row" key={record.id} onClick={() => onOpen(record)} style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(3, minmax(75px, .8fr))` }}>
+            <button className="crm-table-row" key={record.id} onClick={() => onOpen(record)} style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(6, minmax(75px, .8fr))` }}>
               <span><strong>{record.title}</strong><small>{record.contactName} · {record.phone}</small></span>
               {fields.map((field) => <span key={field.key}>{String(record.data?.[field.key] ?? '—')}</span>)}
+              <span>{relationCount(record) > 0 ? relationCount(record) : '—'}</span><span>{rollupValue(record)}</span><span>{formulaValue(record)}</span>
               <span className={`stage-pill ${record.stage}`}>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</span>
               <span>{record.channel}</span><span>{record.value}</span>
             </button>
           ))}
         </div>
+        </>
       )}
 
       {mode === 'kanban' && (
@@ -461,6 +640,45 @@ export function CRMWorkspace({
         </div>
       )}
 
+      {mode === 'gallery' && <div className="p3-crm-gallery">
+        {visible.map((record) => <article className="p3-crm-gallery-card" key={record.id}>
+          <span className={`stage-pill ${record.stage}`}>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</span>
+          <small>{record.channel}</small><h3>{record.title}</h3><strong>{record.contactName}</strong>
+          <p>{record.phone} · {record.value}</p>
+          <div>{fields.slice(0, 3).map((field) => <span key={field.key}>{field.labelAr}: {String(record.data?.[field.key] ?? '—')}</span>)}</div>
+          <button className="secondary-button" onClick={() => onOpen(record)}>فتح السجل</button>
+        </article>)}
+      </div>}
+
+      {mode === 'map' && <div className="p3-map-wrap">
+        <svg className="p3-offline-map" viewBox="0 0 700 320" role="img" aria-label="خريطة مواقع العملاء والفروع دون اتصال خارجي">
+          <path d="M75 205 146 115 214 148 260 65 325 92 382 38 439 101 513 85 585 154 552 239 459 264 365 227 277 272 177 239Z" className="p3-map-land" />
+          {visible.map((record, index) => {
+            const point = getMapPosition(record, index)
+            return <g key={record.id} role="button" tabIndex={0} aria-label={`${record.contactName} · ${point.city}`} onClick={() => onOpen(record)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpen(record) }}>
+              <circle cx={point.x} cy={point.y} r="12" className="p3-map-pin" /><text x={point.x} y={point.y + 3} textAnchor="middle">{index + 1}</text>
+            </g>
+          })}
+        </svg>
+        <div className="p3-map-list">{visible.map((record, index) => <button key={record.id} onClick={() => onOpen(record)}>
+          <i>{index + 1}</i><span><strong>{record.contactName}</strong><small>{getMapPosition(record, index).city} · {record.title}</small></span>
+        </button>)}</div>
+      </div>}
+
+      {mode === 'timeline' && <div className="p3-gantt">
+        <div className="p3-gantt-axis"><span>اليوم</span><span>+2 يوم</span><span>+4 أيام</span><span>+6 أيام</span></div>
+        {visible.map((record) => {
+          const scheduled = record.scheduledAt ? new Date(record.scheduledAt) : date
+          const offset = Math.max(0, Math.min(6, Math.floor((scheduled.getTime() - date.getTime()) / 86_400_000)))
+          const start = `${(offset / 7) * 100}%`
+          const width = `${Math.max(14, (1 / 7) * 100)}%`
+          return <button className="p3-gantt-row" key={record.id} onClick={() => onOpen(record)}>
+            <span>{record.contactName}<small>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</small></span>
+            <div><i className={`stage-${record.stage}`} style={{ insetInlineStart: start, width }}><b>{record.title}</b></i></div>
+          </button>
+        })}
+      </div>}
+
       <div className="timeline-preview">
         <div className="p1-card-heading"><div><span className="eyebrow">TIMELINE 360°</span><h3>آخر التفاعلات</h3></div><span>{activities.length} أحداث</span></div>
         {activities.slice(-3).reverse().map((activity) => (
@@ -472,6 +690,24 @@ export function CRMWorkspace({
           </button>
         ))}
       </div>
+      {duplicateGroup && mergePreview && <div className="drawer-backdrop" onClick={() => setDuplicateGroup(null)}>
+        <section className="card p3-duplicate-modal" role="dialog" aria-modal="true" aria-label="معاينة دمج السجلات" onClick={(event) => event.stopPropagation()}>
+          <button className="drawer-close" onClick={() => setDuplicateGroup(null)}>×</button>
+          <span className="eyebrow">SAFE DUPLICATE MERGE · {Math.round(duplicateGroup.confidence * 100)}%</span>
+          <h2>معاينة الدمج</h2>
+          <p>الأسباب: {duplicateGroup.matchReasons.join(' · ')}</p>
+          <label>السجل الثانوي<select value={duplicateId} onChange={(event) => setDuplicateId(event.target.value)}>
+            {duplicateGroup.duplicates.map((record) => <option key={record.id} value={record.id}>{record.contactName} · {record.phone}</option>)}
+          </select></label>
+          <div className="p3-merge-columns"><strong>السجل الأساسي<br />{duplicateGroup.primary.contactName}</strong><strong>السجل المكرر<br />{selectedDuplicate?.contactName}</strong><strong>القيمة المختارة</strong></div>
+          {mergePreview.fields.map((field) => <div className="p3-merge-row" key={field.field}>
+            <span>{field.field}</span><span>{String(field.primaryValue ?? '—')}</span><span>{String(field.duplicateValue ?? '—')}</span><b>{String(field.chosenValue ?? '—')}</b>
+          </div>)}
+          <p className="p3-muted">تُحفظ نسخة المكرر في سجل الأرشيف، وتُنقل الأنشطة والمحادثات والعلاقات عبر RPC.</p>
+          <button className="primary" onClick={() => void mergeSelectedDuplicate()}>دمج آمن</button>
+          {duplicateNotice && <p className="p3-notice" role="status">{duplicateNotice}</p>}
+        </section>
+      </div>}
     </section>
   )
 }

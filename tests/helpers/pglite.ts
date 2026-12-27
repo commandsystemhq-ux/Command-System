@@ -7,6 +7,7 @@ export async function createP0Database() {
   await db.exec(`
     create role anon nologin;
     create role authenticated nologin;
+    create role service_role nologin bypassrls;
     grant usage on schema public to anon, authenticated;
     create schema auth;
     create table auth.users (id uuid primary key);
@@ -33,6 +34,8 @@ export async function createP0Database() {
     '202612270004_p1_crm.sql',
     '202612270005_p2_agents_billing.sql',
     '202612270006_p2c_live_hardening.sql',
+    '202612270007_p3_retention_core.sql',
+    '202612270008_p3b_gates_and_merge.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -49,7 +52,10 @@ export async function createP0Database() {
       sandbox_steps, stress_test_results, crm_entities, crm_records, crm_activities,
       whatsapp_channels, conversations, messages, automation_rules, automation_runs,
       webhook_endpoints, billing_subscriptions, billing_events, manual_payment_requests,
-      token_topup_ledger, whatsapp_delivery_status_events
+      token_topup_ledger, whatsapp_delivery_status_events,
+      knowledge_sources, memory_entries, knowledge_gaps, blueprint_versions, crm_relations,
+      duplicate_merge_logs, team_routing_rules, conversation_internal_notes, sla_policies,
+      sla_timers, roi_metrics_daily, executive_brief_configs, executive_brief_logs
     to anon, authenticated;
   `)
   return db

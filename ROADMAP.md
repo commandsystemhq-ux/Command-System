@@ -30,8 +30,23 @@
 - [x] Exit gate: typecheck, tests, build
 - [ ] Live launch gate: onboard the first 3–10 paying customers
 
-## P3 — قريباً
-- [ ] Scope to be defined after P2 live-launch validation
+## P3-A Retention Core, Onboarding, Time Machine, and Stress Test — COMPLETE
+- [x] P3 migration: 13 tenant-scoped tables, forced RLS, RPC-only writes, immutable audit logging, and PGlite coverage
+- [x] Bounded PDF/menu/catalog/price-sheet extraction and authenticated SSRF-safe website/Instagram ingestion
+- [x] Approved self-improving memory, normalized knowledge-gap tracking, and atomic owner-answer promotion
+- [x] Blueprint snapshots, isolated staging branches, readiness-gated production deploys, and history-preserving rollback
+- [x] CRM relation linking, safe duplicate merges, internal notes, team routing, SLA, ROI, and executive brief RPCs
+- [x] Ten-persona stress suite with weighted readiness, transcripts, findings, and remediation
+- [x] Exit gate: typecheck, lint (0 warnings), all 102 tests, production build, and `git diff --check`
+
+## P3-B CRM, Collaboration, Analytics, and UI — BUILD COMPLETE
+- [x] Safe formula evaluation, CRM relations/rollups, duplicate preview and audited merge
+- [x] Team routing, internal-only notes and mentions, and SLA timers/countdowns
+- [x] ROI aggregation, Arabic text/voice executive briefs, scheduled delivery, and dry-run-safe TTS/WhatsApp adapters
+- [x] Arabic RTL screens: knowledge onboarding, memory learning, time machine, ten-persona lab, six CRM views, inbox collaboration, ROI and executive brief
+- [x] Exit gate: typecheck, lint (0 warnings), all 114 tests, production build, `git diff --check`, and server-only bundle scan
+- [ ] P3 live retention/revenue gate: validate with live customer data and confirm measurable outcomes
+- [ ] P4+ connectors and automation — intentionally out of scope
 
 ## P4 — قريباً
 - [ ] Scope to be defined
