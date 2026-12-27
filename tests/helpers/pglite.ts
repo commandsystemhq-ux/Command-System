@@ -1,0 +1,48 @@
+import { PGlite } from '@electric-sql/pglite'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+export async function createP0Database() {
+  const db = new PGlite()
+  await db.exec(`
+    create role anon nologin;
+    create role authenticated nologin;
+    grant usage on schema public to anon, authenticated;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create or replace function auth.uid()
+    returns uuid
+    language sql
+    stable
+    as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
+  `)
+
+  const migrations = [
+    '202612270001_p0_schema.sql',
+    '202612270002_p0_rls.sql',
+    '202612270003_p0_rpc.sql',
+  ]
+  for (const migration of migrations) {
+    const sql = await readFile(
+      resolve(process.cwd(), 'supabase/migrations', migration),
+      'utf8',
+    )
+    await db.exec(sql)
+  }
+  await db.exec(`
+    grant select on
+      profiles, organizations, organization_members, organization_secrets,
+      audit_logs, organization_usage_limits, ai_usage_events
+    to anon, authenticated;
+  `)
+  return db
+}
+
+export async function setAuthUser(db: PGlite, userId: string | null) {
+  await db.exec(
+    `select set_config('request.jwt.claim.sub', ${userId ? `'${userId}'` : `''`}, false);
+     set role ${userId ? 'authenticated' : 'anon'};`,
+  )
+}

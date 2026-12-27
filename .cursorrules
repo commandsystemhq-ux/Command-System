@@ -1,0 +1,7 @@
+- Use strict TypeScript.
+- Use 100% RLS; force RLS on every tenant table.
+- Mutate tenant data only through security-definer RPCs with SET search_path = public.
+- Put no secrets in the client or logs.
+- Add PGlite allow/deny coverage for every migration.
+- Never use n8n.
+- Do not implement work beyond the current Priority.
