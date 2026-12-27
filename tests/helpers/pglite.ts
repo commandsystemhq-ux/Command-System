@@ -23,6 +23,7 @@ export async function createP0Database() {
     '202612270001_p0_schema.sql',
     '202612270002_p0_rls.sql',
     '202612270003_p0_rpc.sql',
+    '202612270004_p1_crm.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -34,7 +35,9 @@ export async function createP0Database() {
   await db.exec(`
     grant select on
       profiles, organizations, organization_members, organization_secrets,
-      audit_logs, organization_usage_limits, ai_usage_events
+      audit_logs, organization_usage_limits, ai_usage_events,
+      onboarding_sessions, onboarding_messages, system_blueprints, sandbox_runs,
+      sandbox_steps, stress_test_results, crm_entities, crm_records, crm_activities
     to anon, authenticated;
   `)
   return db
