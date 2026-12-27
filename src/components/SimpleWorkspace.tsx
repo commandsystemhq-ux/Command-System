@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { CommandSystem } from '../lib/app/useCommandSystem'
+import { needsAuthGate } from '../lib/p2/authGate'
 import { AuthGate } from './simple/AuthGate'
 import { WelcomeChat } from './simple/WelcomeChat'
 import './SimpleWorkspace.css'
@@ -10,8 +11,9 @@ const ReadyWorkspace = lazy(() => import('./simple/ReadyWorkspace').then((module
 /** The only customer-facing shell: a welcome chat first, then a chat + CRM split workspace. */
 export function SimpleWorkspace({ system }: { system: CommandSystem }) {
   const { workspace, phase, previewMode } = system
-  if (!previewMode && workspace.status !== 'ready') {
-    return <div className="sw-app dark"><AuthGate workspace={workspace} /></div>
+  const [trial, setTrial] = useState(false)
+  if (needsAuthGate({ previewMode, workspace, trial })) {
+    return <div className="sw-app dark"><AuthGate workspace={workspace} onTrial={() => setTrial(true)} /></div>
   }
   if (phase !== 'ready') {
     return <div className="sw-app dark"><WelcomeChat system={system} /></div>

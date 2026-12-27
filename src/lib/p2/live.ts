@@ -1,5 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import {
+  describeAuthError,
+  UNPROCESSED_CALLBACK_NOTICE,
+  type AuthNotice,
+  type AuthUrlError,
+} from './authCallback'
 
 export type P2WorkspaceStatus = 'demo' | 'loading' | 'signed_out' | 'no_org' | 'ready' | 'error'
 
@@ -11,6 +17,13 @@ export interface P2Workspace {
   role: 'owner' | 'manager' | 'agent' | 'viewer' | null
   accessToken: string | null
   error?: string
+  /** True whenever a valid Supabase session exists, even if the workspace could not be loaded. */
+  hasSession?: boolean
+  userEmail?: string | null
+  /** Plain-Arabic reason shown on the login screen (sign-in error returned in the URL, etc.). */
+  authNotice?: AuthNotice
+  /** The database has not been prepared yet (missing tables/functions). */
+  setupIssue?: boolean
 }
 
 export interface InboxConversation {
@@ -64,65 +77,120 @@ const messageSchema = z.object({
 
 let browserClient: SupabaseClient | null = null
 
+const SERVICE_PATH_SUFFIX = /\/(?:rest|auth|storage|realtime|functions)\/v1\/?$/i
+
+/**
+ * Accepts the project URL as pasted from a dashboard: strips a trailing service path such as
+ * `/rest/v1` so OAuth never navigates the browser to `.../rest/v1/auth/v1/authorize`.
+ */
+export function normalizeSupabaseUrl(value: string | undefined | null): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  const path = url.pathname.replace(SERVICE_PATH_SUFFIX, '').replace(/\/+$/, '')
+  return `${url.origin}${path}`
+}
+
 export function getP2BrowserClient(): SupabaseClient | null {
-  const url = import.meta.env.VITE_SUPABASE_URL
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY
+  const url = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL)
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim()
   if (!url || !key) return null
   browserClient ??= createClient(url, key, {
+    // `detectSessionInUrl` lets Supabase exchange `#access_token=` / `?code=` when the client starts.
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   })
   return browserClient
 }
 
-export async function loadP2Workspace(): Promise<P2Workspace> {
-  const client = getP2BrowserClient()
-  if (!client) {
-    return {
-      status: 'demo',
-      client: null,
-      organizationId: null,
-      organizationName: null,
-      role: null,
-      accessToken: null,
-    }
+export function emptyWorkspace(status: P2WorkspaceStatus, extra: Partial<P2Workspace> = {}): P2Workspace {
+  return {
+    status,
+    client: null,
+    organizationId: null,
+    organizationName: null,
+    role: null,
+    accessToken: null,
+    ...extra,
   }
+}
+
+export function isDatabaseSetupError(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  if (!error) return false
+  if (['PGRST205', 'PGRST202', '42P01', '42883', '3F000'].includes(error.code ?? '')) return true
+  return /schema cache|does not exist/i.test(error.message ?? '')
+}
+
+export const SETUP_NOT_READY_MESSAGE
+  = 'حسابك شغال ✅ لكن مساحة العمل لسه ما اتجهّزتش على الخادم. ممكن تكمّل بنسخة تجريبية دلوقتي.'
+export const WORKSPACE_LOAD_FAILED_MESSAGE
+  = 'حسابك شغال ✅ لكن معرفناش نحمّل مساحة عملك دلوقتي. جرّب تاني بعد لحظة.'
+export const CONNECTION_CONFIG_MESSAGE = 'إعدادات الاتصال بالخادم مش مظبوطة.'
+
+type AuthErrorLike = { message?: string; code?: string; details?: { code?: string; error?: string } }
+
+export async function loadP2Workspace(
+  client: SupabaseClient | null = getP2BrowserClient(),
+  options: { urlError?: AuthUrlError | null; callbackPending?: boolean } = {},
+): Promise<P2Workspace> {
+  if (!client) {
+    // Without a client the build had no (valid) Supabase settings: never silently look like a demo.
+    return import.meta.env.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_ANON_KEY
+      ? emptyWorkspace('error', { error: CONNECTION_CONFIG_MESSAGE })
+      : emptyWorkspace('demo')
+  }
+  // `initialize()` resolves after any `#access_token=` / `?code=` in the URL was processed, and it
+  // reports why that failed instead of silently leaving the user signed out.
+  const init = await client.auth.initialize()
   const { data: sessionResult, error: sessionError } = await client.auth.getSession()
   if (sessionError) return workspaceError(client, 'تعذر التحقق من جلسة الدخول.')
   const session = sessionResult.session
   if (!session) {
-    return {
-      status: 'signed_out',
-      client,
-      organizationId: null,
-      organizationName: null,
-      role: null,
-      accessToken: null,
+    let authNotice: AuthNotice | undefined
+    if (options.urlError) authNotice = describeAuthError(options.urlError)
+    else if (init.error) {
+      const failure = init.error as AuthErrorLike
+      authNotice = describeAuthError({
+        error: failure.details?.error,
+        code: failure.details?.code ?? failure.code,
+        message: failure.message,
+      })
     }
+    else if (options.callbackPending) authNotice = UNPROCESSED_CALLBACK_NOTICE
+    return emptyWorkspace('signed_out', { client, ...(authNotice ? { authNotice } : {}) })
   }
+  const identity = { hasSession: true, userEmail: session.user.email ?? null }
   const { data: membershipRows, error: membershipError } = await client
     .from('organization_members')
     .select('organization_id, role')
     .eq('user_id', session.user.id)
     .order('created_at', { ascending: true })
     .limit(1)
-  if (membershipError) return workspaceError(client, 'تعذر تحميل عضوية المؤسسة.')
+  if (membershipError) {
+    const setupIssue = isDatabaseSetupError(membershipError)
+    return emptyWorkspace('error', {
+      client,
+      accessToken: session.access_token,
+      ...identity,
+      setupIssue,
+      error: setupIssue ? SETUP_NOT_READY_MESSAGE : WORKSPACE_LOAD_FAILED_MESSAGE,
+    })
+  }
   const membership = membershipRows?.[0]
   if (!membership || !isRole(membership.role)) {
-    return {
-      status: 'no_org',
-      client,
-      organizationId: null,
-      organizationName: null,
-      role: null,
-      accessToken: session.access_token,
-    }
+    return emptyWorkspace('no_org', { client, accessToken: session.access_token, ...identity })
   }
-  const { data: organization, error: organizationError } = await client
+  // The organization name is cosmetic: failing to read it must never send a signed-in owner away.
+  const { data: organization } = await client
     .from('organizations')
     .select('name')
     .eq('id', membership.organization_id)
     .maybeSingle()
-  if (organizationError) return workspaceError(client, 'تعذر تحميل اسم المؤسسة.')
   return {
     status: 'ready',
     client,
@@ -130,6 +198,7 @@ export async function loadP2Workspace(): Promise<P2Workspace> {
     organizationName: organization?.name ?? null,
     role: membership.role,
     accessToken: session.access_token,
+    ...identity,
   }
 }
 
@@ -215,15 +284,7 @@ export async function callP2Api<T>(
 }
 
 function workspaceError(client: SupabaseClient, message: string): P2Workspace {
-  return {
-    status: 'error',
-    client,
-    organizationId: null,
-    organizationName: null,
-    role: null,
-    accessToken: null,
-    error: message,
-  }
+  return emptyWorkspace('error', { client, error: message })
 }
 
 function isRole(value: string): value is NonNullable<P2Workspace['role']> {
