@@ -48,7 +48,7 @@
 - [ ] P3 live retention/revenue gate: validate with live customer data and confirm measurable outcomes
 - [x] P3 scope closed; subsequent P4 work is tracked in the active section below
 
-## P4 — IN PROGRESS
+## P4 — BUILD COMPLETE
 
 ### P4-A Power, Automation, and Commerce — COMPLETE
 - [x] P4 migration `202612270009`: 13 tenant-scoped tables, forced RLS, RPC-only writes, immutable audit logging, and globally idempotent payment webhooks
@@ -61,8 +61,16 @@
 - [x] Exit gate: typecheck, lint (0 warnings), all tests, production build, `git diff --check`, and server-only bundle scan
 - [ ] Live setup: verify Moyasar/Tap/Paymob request shapes in each provider sandbox before launch
 
-### P4-B — PENDING
-- [ ] UI screens, Smart Broadcast runner, Auto A/B Testing UI, and chat/canvas synchronization
+### P4-B Studio, Broadcasts, A/B, Live Routes, and UI — BUILD COMPLETE
+- [x] Chat ⇄ visual flowchart sync (typed DAG schema, Arabic/English chat commands, cycle/orphan rejection, round-trip to `automation_rules`)
+- [x] Smart Broadcasts: segmentation with opt-out exclusion, timezone-aware quiet hours (midnight wrap), `max_per_minute` anti-ban spacing, safe personalization, per-minute Trigger.dev worker with send-time opt-out and quiet-hours re-checks
+- [x] Auto A/B testing: sticky MD5 bucket assignment (shared by TS and SQL), min-sample guard, z-test confidence, 100% auto-promotion of a winner
+- [x] Migration `202612270010`: service-role-safe Watchdog logging, atomic trusted-patch auto-fix, broadcast status/delivery RPCs, deterministic A/B assignment and guarded conclusion
+- [x] Live routes: signed `/api/webhooks/triggers/:provider` (drift → Watchdog incident), Watchdog auto-fix, SSRF-safe custom API test, BigInt invoice creation, broadcast scheduling
+- [x] Arabic RTL screens: visual studio, integrations & Watchdog, commerce/invoices/payment links, smart broadcasts & A/B (demo fallback without env vars)
+- [x] Exit gate: typecheck, lint (0 warnings), all tests, production build (no chunk warnings), `git diff --check`, and server-only bundle scan
+- [ ] Live commerce revenue gate: first real paid invoices and a quiet-hours-compliant broadcast on a production number
+- [ ] Provider sandbox checks before live traffic: signature headers for TikTok/Snap/Zid/Salla, Moyasar/Tap/Paymob request shapes, WhatsApp broadcast template approval
 - [ ] P5+ features — out of scope
 
 ## P5 — قريباً

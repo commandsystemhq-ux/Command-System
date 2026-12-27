@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   CommandBrainView,
   CRMWorkspace,
@@ -20,14 +20,18 @@ import { AgentAutomationView, BillingView, UnifiedInboxView } from './components
 import { useP2Workspace } from './lib/p2/useWorkspace'
 import { KnowledgeCard, MemoryLearningView, P3Overview, TimeMachineView } from './components/P3Views'
 import { loadPersistedCRMRecords } from './lib/crm/live'
+const FlowchartStudioView = lazy(() => import('./components/P4StudioViews').then((module) => ({ default: module.FlowchartStudioView })))
+const IntegrationsWatchdogView = lazy(() => import('./components/P4StudioViews').then((module) => ({ default: module.IntegrationsWatchdogView })))
+const CommerceView = lazy(() => import('./components/P4CommerceViews').then((module) => ({ default: module.CommerceView })))
+const BroadcastsAbView = lazy(() => import('./components/P4CommerceViews').then((module) => ({ default: module.BroadcastsAbView })))
 
-type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing' | 'memory' | 'timeMachine'
+type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing' | 'memory' | 'timeMachine' | 'flowchart' | 'integrations' | 'commerce' | 'broadcasts'
 type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
 const previewMode = !import.meta.env.VITE_SUPABASE_URL
   || !import.meta.env.VITE_SUPABASE_ANON_KEY
 
-const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' | 'P3' }> = [
+const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' | 'P3' | 'P4' }> = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦', priority: 'P1' },
   { id: 'brain', label: 'المهندس الذكي', icon: '✳', priority: 'P1' },
   { id: 'sandbox', label: 'مختبر الساندبوكس', icon: '⌘', priority: 'P1' },
@@ -42,6 +46,10 @@ const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' 
   { id: 'billing', label: 'الاشتراك والفوترة', icon: '＄', priority: 'P2' },
   { id: 'memory', label: 'الذاكرة والتعلم الذاتي', icon: '✧', priority: 'P3' },
   { id: 'timeMachine', label: 'آلة الزمن والفروع', icon: '◷', priority: 'P3' },
+  { id: 'flowchart', label: 'استوديو الأتمتة المرئي', icon: '⋔', priority: 'P4' },
+  { id: 'integrations', label: 'التكاملات وحارس الإصلاح', icon: '⛓', priority: 'P4' },
+  { id: 'commerce', label: 'الفروع والعملات والفواتير', icon: '￡', priority: 'P4' },
+  { id: 'broadcasts', label: 'الحملات الذكية واختبارات A/B', icon: '✉', priority: 'P4' },
 ]
 
 const seedRecords: CRMRecord[] = [
@@ -292,7 +300,7 @@ function App() {
           ))}
           <div className="nav-divider" />
           <div className="nav-section-label">P3 · متاح للمعاينة</div>
-          {navItems.slice(12).map((item) => (
+          {navItems.slice(12, 14).map((item) => (
             <button
               key={item.id}
               className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
@@ -301,6 +309,22 @@ function App() {
               <span className="nav-icon">{item.icon}</span><span>{item.label}</span><small>P3</small>
             </button>
           ))}
+          <div className="nav-divider" />
+          <div className="nav-section-label">P4 · متاح للمعاينة</div>
+          {navItems.slice(14).map((item) => (
+            <button
+              key={item.id}
+              className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
+              onClick={() => setView(item.id)}
+            >
+              <span className="nav-icon">{item.icon}</span><span>{item.label}</span><small>P4</small>
+            </button>
+          ))}
+          <div className="nav-divider" />
+          <div className="nav-section-label">P5+ · قريباً</div>
+          <div className="nav-item soon-item" aria-disabled="true">
+            <span className="nav-icon">◌</span><span>قنوات إضافية ومساعد التحليلات</span><small className="soon">قريباً</small>
+          </div>
         </nav>
         <button className="theme-toggle" onClick={() => setDark((value) => !value)}>
           <span>{dark ? '☀' : '☾'}</span>{dark ? 'الوضع الفاتح' : 'الوضع الداكن'}
@@ -327,6 +351,12 @@ function App() {
         />}
         {view === 'brain' && <KnowledgeCard workspace={workspace} />}
         {view === 'memory' && <MemoryLearningView key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        <Suspense fallback={<p className="p3-muted" role="status">جارٍ تحميل الشاشة…</p>}>
+        {view === 'flowchart' && <FlowchartStudioView key={`flow-${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        {view === 'integrations' && <IntegrationsWatchdogView key={`int-${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        {view === 'commerce' && <CommerceView key={`com-${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        {view === 'broadcasts' && <BroadcastsAbView key={`bro-${workspace.status}-${workspace.organizationId ?? 'no-org'}`} workspace={workspace} />}
+        </Suspense>
         {view === 'timeMachine' && <TimeMachineView key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} blueprint={blueprint} readiness={readiness} workspace={workspace} />}
         {view === 'sandbox' && <SandboxLab running={sandboxRunning} steps={sandboxSteps} readiness={readiness} personas={personaResults} error={sandboxError} onRun={() => void startSandbox()} />}
         {view === 'crm' && <CRMWorkspace key={`${workspace.status}-${workspace.organizationId ?? 'no-org'}`} records={records} activities={events} stages={stageLabels} fields={blueprint.crm.fields} onMove={moveRecord} onOpen={setActiveRecord} onAdd={() => setAddingRecord(true)} workspace={workspace} loadNotice={crmNotice} onMerged={async () => {

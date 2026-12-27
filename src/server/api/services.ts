@@ -16,6 +16,16 @@ import { aggregateRoiMetrics } from '../../lib/analytics/roiTracker'
 import { synthesizeExecutiveBrief } from '../analytics/briefTts'
 import { SUBSCRIPTION_PLANS } from '../../lib/billing/plans'
 import { getPaymentProvider } from '../commerce/paymentProviders'
+import { dispatchSmartBroadcast } from '../automation/triggerClient'
+import {
+  autoFixWatchdogIncident,
+  createCommerceDocument,
+  testCustomIntegration,
+} from './p4Handlers'
+import { createTriggerWebhookHandler } from './triggerWebhooks'
+import { scheduleBroadcastCampaign } from '../commerce/broadcastScheduler'
+import { loadAudienceContacts, loadBroadcastCampaign } from '../commerce/broadcastSupabaseStore'
+import type { SchemaSnapshot } from '../../lib/automation/watchdog'
 
 let serviceClient: SupabaseClient | undefined
 
@@ -28,6 +38,48 @@ function getServiceClient(): SupabaseClient {
     auth: { autoRefreshToken: false, persistSession: false },
   })
   return serviceClient
+}
+
+function getUserClient(accessToken: string): SupabaseClient {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY
+  if (!url || !anonKey) throw new ApiError(503, 'SUPABASE_SERVER_CONFIGURATION_REQUIRED')
+  return createClient(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+}
+
+async function loadVaultSecret(
+  client: SupabaseClient,
+  organizationId: string,
+  secretId: string | null,
+): Promise<string | null> {
+  if (!secretId) return null
+  const { data, error } = await client
+    .from('organization_secrets')
+    .select('ciphertext, iv, auth_tag, key_version')
+    .eq('id', secretId)
+    .eq('organization_id', organizationId)
+    .maybeSingle()
+  if (error || !data) return null
+  try {
+    return decryptSecret({
+      ciphertext: data.ciphertext,
+      iv: data.iv,
+      authTag: data.auth_tag,
+      keyVersion: data.key_version,
+      maskedPreview: '',
+    } satisfies EncryptedSecret)
+  } catch {
+    return null
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
 }
 
 function readiness(): ApiReadiness {
@@ -507,6 +559,124 @@ export function createDefaultApiServices(): ApiServices {
         throw new ApiError(503, 'PAYMENT_EVENT_PERSIST_FAILED')
       }
       return { eventId: event.eventId, duplicate: false }
+    },
+    verifyTriggerChallenge(provider, url) {
+      if (provider !== 'instagram' && provider !== 'meta_leads') return null
+      return verifyHubChallenge(url, process.env.META_WEBHOOK_VERIFY_TOKEN)
+    },
+    async handleTriggerWebhook(input) {
+      const client = getServiceClient()
+      const handler = createTriggerWebhookHandler({
+        async findConnection(provider, webhookKey) {
+          const { data, error } = await client
+            .from('integration_connections')
+            .select('id, organization_id, status, secret_id, last_schema_snapshot, config')
+            .eq('provider', provider)
+            .eq('webhook_key', webhookKey)
+            .maybeSingle()
+          if (error) throw new ApiError(503, 'INTEGRATION_LOOKUP_FAILED')
+          if (!data) return null
+          const status = data.status === 'paused' || data.status === 'error' ? data.status : 'active'
+          return {
+            id: data.id as string,
+            organizationId: data.organization_id as string,
+            status,
+            secret: await loadVaultSecret(client, data.organization_id as string, data.secret_id as string | null),
+            lastSchemaSnapshot: asRecord(data.last_schema_snapshot) as SchemaSnapshot,
+            config: asRecord(data.config),
+          }
+        },
+        async recordSnapshot(organizationId, connectionId, snapshot) {
+          const { error } = await client.rpc('record_connection_schema_snapshot', {
+            p_org_id: organizationId, p_connection_id: connectionId, p_snapshot: snapshot,
+          })
+          if (error) throw new ApiError(503, 'SCHEMA_SNAPSHOT_PERSIST_FAILED')
+        },
+        async logIncident({ organizationId, connectionId, eventKey, incident }) {
+          const { error } = await client.rpc('log_webhook_drift_incident', {
+            p_org_id: organizationId,
+            p_connection_id: connectionId,
+            p_event_key: eventKey,
+            p_incident_type: incident.incidentType,
+            p_status_code: incident.statusCode,
+            p_diagnosis_ar: incident.diagnosisAr,
+            p_original_payload_sample: incident.originalPayloadSample,
+            p_proposed_patch: incident.proposedPatch,
+            p_retry_count: incident.retryCount,
+            p_status: incident.status,
+          })
+          if (error) throw new ApiError(503, 'WATCHDOG_INCIDENT_PERSIST_FAILED')
+        },
+        dispatch: (event) => dispatchIncomingWebhook(event).then(() => undefined),
+      })
+      return handler(input)
+    },
+    autoFixWatchdogIncident(input) {
+      return autoFixWatchdogIncident(getUserClient(input.accessToken), input)
+    },
+    async testCustomIntegration(input) {
+      const client = getServiceClient()
+      return testCustomIntegration({
+        async loadConnection(organizationId, connectionId) {
+          const { data, error } = await client
+            .from('integration_connections')
+            .select('provider, config, secret_id')
+            .eq('organization_id', organizationId)
+            .eq('id', connectionId)
+            .maybeSingle()
+          if (error) throw new ApiError(503, 'INTEGRATION_LOOKUP_FAILED')
+          if (!data) return null
+          return {
+            provider: data.provider as string,
+            config: asRecord(data.config),
+            secret: await loadVaultSecret(client, organizationId, data.secret_id as string | null),
+          }
+        },
+      }, input)
+    },
+    async createCommerceDocument({ accessToken, request }) {
+      const client = getUserClient(accessToken)
+      return createCommerceDocument({
+        client,
+        async loadBranding(organizationId, branchId) {
+          const [organization, branch] = await Promise.all([
+            client.from('organizations').select('name').eq('id', organizationId).maybeSingle(),
+            branchId
+              ? client.from('branches').select('name, tax_number')
+                .eq('organization_id', organizationId).eq('id', branchId).maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+          ])
+          if (organization.error || branch.error) throw new ApiError(503, 'COMMERCE_BRANDING_LOAD_FAILED')
+          if (branchId && !branch.data) throw new ApiError(404, 'REFERENCE_NOT_FOUND')
+          return {
+            organizationName: (organization.data?.name as string | undefined) ?? 'Command System',
+            branchName: (branch.data?.name as string | undefined) ?? null,
+            taxNumber: (branch.data?.tax_number as string | null | undefined) ?? null,
+          }
+        },
+      }, request)
+    },
+    async scheduleBroadcast({ accessToken, organizationId, campaignId }) {
+      const client = getUserClient(accessToken)
+      return scheduleBroadcastCampaign({
+        loadCampaign: (orgId, id) => loadBroadcastCampaign(client, orgId, id),
+        loadContacts: (orgId) => loadAudienceContacts(client, orgId),
+        async stageRecipients(orgId, id, items) {
+          const { data, error } = await client.rpc('stage_broadcast_recipients', {
+            p_org_id: orgId, p_campaign_id: id, p_recipients: items,
+          })
+          if (error) throw new ApiError(503, 'BROADCAST_STAGING_FAILED')
+          return typeof data === 'number' ? data : 0
+        },
+        async markScheduled(orgId, id, stats) {
+          const { error } = await client.rpc('set_broadcast_campaign_status', {
+            p_org_id: orgId, p_campaign_id: id, p_status: 'scheduled', p_stats: stats,
+          })
+          if (error) throw new ApiError(503, 'BROADCAST_STATUS_UPDATE_FAILED')
+        },
+        dispatch: (orgId, id) => dispatchSmartBroadcast({ organizationId: orgId, campaignId: id }),
+        now: () => new Date(),
+      }, { organizationId, campaignId })
     },
     async runSandbox(input) {
       try {

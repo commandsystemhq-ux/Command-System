@@ -320,3 +320,5 @@ nav { display: flex; flex-direction: column; gap: 5px; }
   .kanban-board { grid-template-columns: repeat(4, 190px); }.calendar-grid { min-width: 490px; }.calendar-wrap { overflow-x: auto; }
   .persona-row { grid-template-columns: 22px 115px 1fr; }.readiness-gauge { min-height: 210px; }
 }
+
+.soon-item { opacity: .55; cursor: default; pointer-events: none; }

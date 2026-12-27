@@ -37,6 +37,7 @@ export async function createP0Database() {
     '202612270007_p3_retention_core.sql',
     '202612270008_p3b_gates_and_merge.sql',
     '202612270009_p4_power_and_commerce.sql',
+    '202612270010_p4b_broadcast_ab_watchdog.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(

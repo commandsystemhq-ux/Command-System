@@ -10,6 +10,8 @@ import { createDefaultApiServices } from './services'
 import { ApiError } from './errors'
 import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
 import type { FetchedOnboardingPage } from '../onboarding/urlFetcher'
+import { commerceDocumentSchema, customTestSchema } from './p4Handlers'
+import { isTriggerProvider, type TriggerWebhookResult } from './triggerWebhooks'
 
 export { ApiError } from './errors'
 
@@ -23,6 +25,9 @@ function routeLabel(path: string): string {
     .replace(/^\/api\/webhooks\/custom\/[^/]+$/, '/api/webhooks/custom/:endpointKey')
     .replace(/^\/api\/webhooks\/billing\/[^/]+$/, '/api/webhooks/billing/:provider')
     .replace(/^\/api\/webhooks\/payments\/[^/]+$/, '/api/webhooks/payments/:provider')
+    .replace(/^\/api\/webhooks\/triggers\/[^/]+$/, '/api/webhooks/triggers/:provider')
+    .replace(/^\/api\/watchdog\/incidents\/[^/]+\/auto-fix$/, '/api/watchdog/incidents/:id/auto-fix')
+    .replace(/^\/api\/broadcasts\/[^/]+\/schedule$/, '/api/broadcasts/:id/schedule')
 }
 
 export interface ApiMembership {
@@ -83,6 +88,49 @@ export interface ApiServices {
   sendExecutiveBriefTest(input: {
     organizationId: string
   }): Promise<{ mode: 'live' | 'mock'; format: 'text' | 'voice' }>
+  handleTriggerWebhook(input: {
+    provider: string
+    webhookKey: string | null
+    rawBody: string
+    headers: Record<string, string | undefined>
+  }): Promise<TriggerWebhookResult>
+  verifyTriggerChallenge(provider: string, url: URL): string | null
+  autoFixWatchdogIncident(input: {
+    accessToken: string
+    organizationId: string
+    incidentId: string
+  }): Promise<{ incidentId: string; status: 'auto_fixed'; patchKind: string }>
+  testCustomIntegration(input: z.infer<typeof customTestSchema>): Promise<{
+    status: number
+    ok: boolean
+    bodyPreview: string
+    truncated: boolean
+  }>
+  createCommerceDocument(input: {
+    accessToken: string
+    request: z.infer<typeof commerceDocumentSchema>
+  }): Promise<{
+    documentId: string
+    docNumber: string
+    totals: { subtotalMinor: number; taxMinor: number; totalMinor: number; netMinor: number }
+    invoiceHtml: string
+  }>
+  scheduleBroadcast(input: {
+    accessToken: string
+    organizationId: string
+    campaignId: string
+  }): Promise<{
+    campaignId: string
+    scheduled: number
+    stats: {
+      audience: number
+      eligible: number
+      optedOut: number
+      deferredQuietHours: number
+      estimatedMinutes: number
+    }
+    dispatched: 'trigger' | 'local'
+  }>
   createCommercePaymentLink(input: {
     organizationId: string
     documentId: string
@@ -230,6 +278,10 @@ const commercePaymentLinkSchema = z.object({
 })
 
 const customPayloadSchema = z.record(z.string(), z.unknown())
+const TRIGGER_HEADER_NAMES = [
+  'x-hub-signature-256', 'x-shopify-hmac-sha256', 'x-shopify-topic', 'x-salla-signature',
+  'x-zid-signature', 'x-tiktok-signature', 'x-snap-signature', 'x-command-signature',
+] as const
 const MAX_BODY_BYTES = 1_000_000
 
 async function readRawBody(request: Request): Promise<string> {
@@ -447,6 +499,78 @@ export function createApiApp(
     return context.json({ status: 'EVENT_RECEIVED', ...result })
   })
 
+  app.get('/api/webhooks/triggers/:provider', (context) => {
+    const provider = context.req.param('provider')
+    if (!isTriggerProvider(provider)) return context.json({ error: 'UNSUPPORTED_TRIGGER_PROVIDER' }, 404)
+    const challenge = services.verifyTriggerChallenge(provider, new URL(context.req.url))
+    return challenge === null ? context.text('Forbidden', 403) : context.text(challenge, 200)
+  })
+
+  app.post('/api/webhooks/triggers/:provider', async (context) => {
+    const provider = context.req.param('provider')
+    if (!isTriggerProvider(provider)) return context.json({ error: 'UNSUPPORTED_TRIGGER_PROVIDER' }, 404)
+    if (!rateLimiter.allow(`trigger:${getRateLimitKey(context.req.raw)}`)) {
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    const rawBody = await readRawBody(context.req.raw)
+    const headers: Record<string, string | undefined> = {}
+    for (const name of TRIGGER_HEADER_NAMES) headers[name] = context.req.header(name)
+    const result = await services.handleTriggerWebhook({
+      provider,
+      webhookKey: new URL(context.req.url).searchParams.get('key')
+        ?? context.req.header('x-command-webhook-key')
+        ?? null,
+      rawBody,
+      headers,
+    })
+    return context.json({ status: 'EVENT_RECEIVED', ...result })
+  })
+
+  app.post('/api/watchdog/incidents/:id/auto-fix', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const incidentId = context.req.param('id')
+    if (!z.string().uuid().safeParse(incidentId).success) throw new ApiError(400, 'INVALID_REQUEST')
+    const body = await parseJson(context.req.raw, z.object({ organizationId: z.string().uuid() }))
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role !== 'owner' && membership.role !== 'manager') throw new ApiError(403, 'FORBIDDEN')
+    return context.json(await services.autoFixWatchdogIncident({
+      accessToken, organizationId: body.organizationId, incidentId,
+    }))
+  })
+
+  app.post('/api/integrations/custom/test', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, customTestSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role !== 'owner' && membership.role !== 'manager') throw new ApiError(403, 'FORBIDDEN')
+    return context.json(await services.testCustomIntegration(body))
+  })
+
+  app.post('/api/commerce/documents', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, commerceDocumentSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    return context.json(await services.createCommerceDocument({ accessToken, request: body }))
+  })
+
+  app.post('/api/broadcasts/:id/schedule', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const campaignId = context.req.param('id')
+    if (!z.string().uuid().safeParse(campaignId).success) throw new ApiError(400, 'INVALID_REQUEST')
+    const body = await parseJson(context.req.raw, z.object({ organizationId: z.string().uuid() }))
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role !== 'owner' && membership.role !== 'manager') throw new ApiError(403, 'FORBIDDEN')
+    return context.json(await services.scheduleBroadcast({
+      accessToken, organizationId: body.organizationId, campaignId,
+    }))
+  })
   app.post('/api/webhooks/custom/:endpointKey', async (context) => {
     const rawBody = await readRawBody(context.req.raw)
     const endpoint = await services.resolveCustomWebhook(context.req.param('endpointKey'))

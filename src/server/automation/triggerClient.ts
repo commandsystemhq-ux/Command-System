@@ -52,6 +52,29 @@ export async function dispatchIncomingWebhook(payload: {
   })
 }
 
+export async function dispatchSmartBroadcast(payload: {
+  organizationId: string
+  campaignId: string
+}): Promise<'trigger' | 'local'> {
+  if (process.env.TRIGGER_SECRET_KEY) {
+    const { smartBroadcastTask } = await import('../../../trigger/tasks/smartBroadcastTask')
+    await smartBroadcastTask.trigger(payload)
+    return 'trigger'
+  }
+  // Without Trigger.dev the per-minute worker is not running, so run one tick inline (dry-run safe).
+  if (hasSupabaseServiceConfiguration()) {
+    const { createClient } = await import('@supabase/supabase-js')
+    const { runBroadcastBatch } = await import('../commerce/broadcastRunner')
+    const { createBroadcastRunnerDeps } = await import('../commerce/broadcastSupabaseStore')
+    const client = createClient(
+      process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '',
+      process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    )
+    await runBroadcastBatch(createBroadcastRunnerDeps(client), { now: new Date(), ...payload })
+  }
+  return 'local'
+}
 export async function dispatchScheduledCron(input: { now?: string } = {}) {
   if (process.env.TRIGGER_SECRET_KEY) {
     const { scheduledCronTask } = await import('../../../trigger/tasks/automation')

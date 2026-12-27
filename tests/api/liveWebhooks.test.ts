@@ -54,6 +54,18 @@ function createServices(overrides: Partial<ApiServices> = {}): ApiServices {
     dispatchCustomWebhook: async () => {},
     sendInboxMessage: async () => ({ messageId: 'wamid.sent', mode: 'live' }),
     sendExecutiveBriefTest: async () => ({ mode: 'mock', format: 'text' }),
+    handleTriggerWebhook: async () => ({ accepted: 0, ignored: 0, drift: false, incidentLogged: false }),
+    verifyTriggerChallenge: () => null,
+    autoFixWatchdogIncident: async (input) => ({ incidentId: input.incidentId, status: 'auto_fixed', patchKind: 'field_remap' }),
+    testCustomIntegration: async () => ({ status: 200, ok: true, bodyPreview: '', truncated: false }),
+    createCommerceDocument: async () => ({
+      documentId: 'doc-1', docNumber: 'INV-1', invoiceHtml: '',
+      totals: { subtotalMinor: 0, taxMinor: 0, totalMinor: 0, netMinor: 0 },
+    }),
+    scheduleBroadcast: async (input) => ({
+      campaignId: input.campaignId, scheduled: 0, dispatched: 'local',
+      stats: { audience: 0, eligible: 0, optedOut: 0, deferredQuietHours: 0, estimatedMinutes: 0 },
+    }),
     createCommercePaymentLink: async () => ({
       paymentLinkId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       checkoutUrl: 'https://pay.example.test/checkout',
