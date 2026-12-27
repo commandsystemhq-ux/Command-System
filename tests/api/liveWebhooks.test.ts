@@ -44,12 +44,21 @@ function createServices(overrides: Partial<ApiServices> = {}): ApiServices {
       const body = JSON.parse(rawBody) as { id: string }
       return { eventId: body.id }
     },
+    handleCommercePaymentWebhook: async (_provider, rawBody) => {
+      const body = JSON.parse(rawBody) as { id: string }
+      return { eventId: body.id, duplicate: false }
+    },
     resolveCustomWebhook: async (key) => key === endpointId
       ? { organizationId, secret: 'custom-secret' }
       : null,
     dispatchCustomWebhook: async () => {},
     sendInboxMessage: async () => ({ messageId: 'wamid.sent', mode: 'live' }),
     sendExecutiveBriefTest: async () => ({ mode: 'mock', format: 'text' }),
+    createCommercePaymentLink: async () => ({
+      paymentLinkId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      checkoutUrl: 'https://pay.example.test/checkout',
+      mode: 'dry-run',
+    }),
     createCheckout: async () => ({ checkoutId: 'checkout-1', checkoutUrl: 'https://pay.example.test/checkout' }),
     runSandbox: async () => ({ exitCode: 0, stdout: 'ok', stderr: '', durationMs: 3 }),
     persistKnowledgeSource: async () => ({ sourceId: 'knowledge-source-1' }),
@@ -93,6 +102,73 @@ function whatsappPayload() {
 }
 
 describe('live Hono API webhooks and protected routes', () => {
+  it('authenticates payment-link creation and blocks viewer roles', async () => {
+    const createCommercePaymentLink = vi.fn().mockResolvedValue({
+      paymentLinkId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      checkoutUrl: 'https://pay.example.test/checkout',
+      mode: 'dry-run',
+    })
+    const body = {
+      organizationId,
+      documentId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      provider: 'stripe',
+      successUrl: 'https://app.example.test/paid',
+      customerEmail: 'customer@example.test',
+    }
+    const app = createApiApp(createServices({ createCommercePaymentLink }))
+    const response = await app.request('/api/commerce/payment-links', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ mode: 'dry-run' })
+    expect(createCommercePaymentLink).toHaveBeenCalledWith(body)
+
+    const viewerApp = createApiApp(createServices({
+      getMembership: async () => ({ role: 'viewer' }),
+      createCommercePaymentLink,
+    }))
+    const viewerResponse = await viewerApp.request('/api/commerce/payment-links', {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-token', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(viewerResponse.status).toBe(403)
+    expect(createCommercePaymentLink).toHaveBeenCalledOnce()
+  })
+
+  it('routes commerce payment events with provider headers and rejects unknown providers', async () => {
+    const handleCommercePaymentWebhook = vi.fn().mockResolvedValue({
+      eventId: 'evt-payment-1',
+      duplicate: false,
+    })
+    const app = createApiApp(createServices({ handleCommercePaymentWebhook }))
+    const response = await app.request('/api/webhooks/payments/stripe', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'stripe-signature': 't=1,v1=signature',
+      },
+      body: JSON.stringify({ id: 'evt-payment-1' }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      status: 'EVENT_RECEIVED',
+      eventId: 'evt-payment-1',
+      duplicate: false,
+    })
+    expect(handleCommercePaymentWebhook).toHaveBeenCalledWith(
+      'stripe',
+      JSON.stringify({ id: 'evt-payment-1' }),
+      { 'stripe-signature': 't=1,v1=signature' },
+    )
+    expect((await app.request('/api/webhooks/payments/unknown', {
+      method: 'POST',
+      body: '{}',
+    })).status).toBe(404)
+  })
+
   it('authenticates and restricts executive brief test delivery to organization managers', async () => {
     const sendExecutiveBriefTest = vi.fn().mockResolvedValue({ mode: 'mock', format: 'text' })
     const app = createApiApp(createServices({ sendExecutiveBriefTest }))

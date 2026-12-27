@@ -22,6 +22,7 @@ function routeLabel(path: string): string {
   return path
     .replace(/^\/api\/webhooks\/custom\/[^/]+$/, '/api/webhooks/custom/:endpointKey')
     .replace(/^\/api\/webhooks\/billing\/[^/]+$/, '/api/webhooks/billing/:provider')
+    .replace(/^\/api\/webhooks\/payments\/[^/]+$/, '/api/webhooks/payments/:provider')
 }
 
 export interface ApiMembership {
@@ -59,6 +60,11 @@ export interface ApiServices {
     signature: string | null,
     headers: { id: string | null; timestamp: string | null },
   ): Promise<{ eventId: string }>
+  handleCommercePaymentWebhook(
+    provider: string,
+    rawBody: string,
+    headers: Record<string, string>,
+  ): Promise<{ eventId: string; duplicate: boolean }>
   resolveCustomWebhook(endpointKey: string): Promise<{ organizationId: string; secret: string } | null>
   dispatchCustomWebhook(input: {
     organizationId: string
@@ -77,6 +83,13 @@ export interface ApiServices {
   sendExecutiveBriefTest(input: {
     organizationId: string
   }): Promise<{ mode: 'live' | 'mock'; format: 'text' | 'voice' }>
+  createCommercePaymentLink(input: {
+    organizationId: string
+    documentId: string
+    provider: 'moyasar' | 'tap' | 'stripe' | 'paymob'
+    successUrl: string
+    customerEmail?: string
+  }): Promise<{ paymentLinkId: string; checkoutUrl: string; mode: 'live' | 'dry-run' }>
   createCheckout(input: {
     organizationId: string
     email: string | null
@@ -208,6 +221,14 @@ const executiveBriefTestSchema = z.object({
   organizationId: z.string().uuid(),
 })
 
+const commercePaymentLinkSchema = z.object({
+  organizationId: z.string().uuid(),
+  documentId: z.string().uuid(),
+  provider: z.enum(['moyasar', 'tap', 'stripe', 'paymob']),
+  successUrl: z.string().url().optional(),
+  customerEmail: z.string().email().max(320).optional(),
+})
+
 const customPayloadSchema = z.record(z.string(), z.unknown())
 const MAX_BODY_BYTES = 1_000_000
 
@@ -255,6 +276,15 @@ export function createApiApp(
       'Webhook-Signature',
       'X-Webhook-Signature',
       'X-Command-Signature',
+      'Stripe-Signature',
+      'X-Moyasar-Signature',
+      'X-Tap-Signature',
+      'hashstring',
+      'X-Paymob-Hmac',
+      'X-Paymob-Signature',
+      'Hashstring',
+      'Hash',
+      'Hmac',
     ],
     maxAge: 600,
   }))
@@ -391,6 +421,32 @@ export function createApiApp(
     return context.json({ status: 'EVENT_RECEIVED', eventId: result.eventId })
   })
 
+  app.post('/api/webhooks/payments/:provider', async (context) => {
+    const provider = context.req.param('provider')
+    if (!['moyasar', 'tap', 'stripe', 'paymob'].includes(provider)) {
+      return context.json({ error: 'UNSUPPORTED_PAYMENT_PROVIDER' }, 404)
+    }
+    const rawBody = await readRawBody(context.req.raw)
+    const headerNames = [
+      'stripe-signature',
+      'x-moyasar-signature',
+      'x-tap-signature',
+      'hashstring',
+      'x-paymob-signature',
+      'x-paymob-hmac',
+      'hash',
+      'hmac',
+    ]
+    const query = new URL(context.req.url).searchParams
+    const headers: Record<string, string> = {}
+    for (const name of headerNames) {
+      const value = context.req.header(name) ?? query.get(name) ?? undefined
+      if (value) headers[name] = value
+    }
+    const result = await services.handleCommercePaymentWebhook(provider, rawBody, headers)
+    return context.json({ status: 'EVENT_RECEIVED', ...result })
+  })
+
   app.post('/api/webhooks/custom/:endpointKey', async (context) => {
     const rawBody = await readRawBody(context.req.raw)
     const endpoint = await services.resolveCustomWebhook(context.req.param('endpointKey'))
@@ -463,6 +519,21 @@ export function createApiApp(
       productType: body.productType,
       productId: body.productId,
       successUrl,
+    })
+    return context.json(result)
+  })
+
+  app.post('/api/commerce/payment-links', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, commercePaymentLinkSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    const result = await services.createCommercePaymentLink({
+      organizationId: body.organizationId,
+      documentId: body.documentId,
+      provider: body.provider,
+      successUrl: resolveSuccessUrl(body.successUrl, allowedOrigins),
+      ...(body.customerEmail === undefined ? {} : { customerEmail: body.customerEmail }),
     })
     return context.json(result)
   })

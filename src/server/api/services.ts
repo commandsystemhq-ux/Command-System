@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { TOKEN_TOPUP_PACKS } from '../../lib/billing/plans'
 import { createSandboxRunner } from '../sandbox/createRunner'
@@ -14,6 +15,7 @@ import { generateExecutiveBrief } from '../../lib/analytics/executiveBrief'
 import { aggregateRoiMetrics } from '../../lib/analytics/roiTracker'
 import { synthesizeExecutiveBrief } from '../analytics/briefTts'
 import { SUBSCRIPTION_PLANS } from '../../lib/billing/plans'
+import { getPaymentProvider } from '../commerce/paymentProviders'
 
 let serviceClient: SupabaseClient | undefined
 
@@ -359,6 +361,153 @@ export function createDefaultApiServices(): ApiServices {
         throw new ApiError(503, 'CHECKOUT_PROVIDER_UNAVAILABLE')
       }
     },
+    async createCommercePaymentLink(input) {
+      const client = getServiceClient()
+      const { data: document, error: documentError } = await client
+        .from('commerce_documents')
+        .select('id, organization_id, doc_type, doc_number, currency, total_minor, status, due_at')
+        .eq('organization_id', input.organizationId)
+        .eq('id', input.documentId)
+        .maybeSingle()
+      if (documentError) throw new ApiError(503, 'COMMERCE_DOCUMENT_LOAD_FAILED')
+      if (!document) throw new ApiError(404, 'COMMERCE_DOCUMENT_NOT_FOUND')
+      if (document.status !== 'draft' && document.status !== 'sent') {
+        throw new ApiError(409, 'COMMERCE_DOCUMENT_NOT_PAYABLE')
+      }
+      const amountMinor = Number(document.total_minor)
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0
+        || typeof document.currency !== 'string' || !document.currency.trim()) {
+        throw new ApiError(409, 'COMMERCE_DOCUMENT_TOTAL_INVALID')
+      }
+      if (document.due_at && new Date(document.due_at).getTime() <= Date.now()) {
+        throw new ApiError(409, 'COMMERCE_DOCUMENT_EXPIRED')
+      }
+
+      const paymentLinkId = randomUUID()
+      let payment
+      try {
+        payment = await getPaymentProvider(input.provider).createPaymentLink({
+          amountMinor,
+          currency: document.currency,
+          description: `${document.doc_type} ${document.doc_number}`.slice(0, 240),
+          successUrl: input.successUrl,
+          ...(input.customerEmail === undefined ? {} : { customerEmail: input.customerEmail }),
+          metadata: {
+            organization_id: input.organizationId,
+            document_id: document.id,
+            payment_link_id: paymentLinkId,
+          },
+        })
+      } catch {
+        throw new ApiError(503, 'PAYMENT_PROVIDER_UNAVAILABLE')
+      }
+      const { error: persistError } = await client.rpc('create_payment_link', {
+        p_org_id: input.organizationId,
+        p_id: paymentLinkId,
+        p_commerce_document_id: document.id,
+        p_provider: input.provider,
+        p_external_payment_id: payment.paymentId,
+        p_checkout_url: payment.url,
+        p_amount_minor: amountMinor,
+        p_currency: document.currency,
+        p_status: 'pending',
+        p_idempotency_key: paymentLinkId,
+        p_expires_at: document.due_at,
+      })
+      if (persistError) throw new ApiError(503, 'PAYMENT_LINK_PERSIST_FAILED')
+      return {
+        paymentLinkId,
+        checkoutUrl: payment.url,
+        mode: payment.mode,
+      }
+    },
+    async handleCommercePaymentWebhook(provider, rawBody, headers) {
+      if (!isPaymentProvider(provider)) throw new ApiError(404, 'UNSUPPORTED_PAYMENT_PROVIDER')
+      const adapter = getPaymentProvider(provider)
+      if (!adapter.verifyWebhook(rawBody, headers)) {
+        throw new ApiError(401, 'INVALID_PAYMENT_WEBHOOK_SIGNATURE')
+      }
+      let payload: unknown
+      try {
+        payload = JSON.parse(rawBody) as unknown
+      } catch {
+        throw new ApiError(400, 'INVALID_PAYMENT_WEBHOOK_PAYLOAD')
+      }
+      let event
+      try {
+        event = adapter.normalizeWebhook(payload)
+      } catch {
+        throw new ApiError(400, 'INVALID_PAYMENT_WEBHOOK_EVENT')
+      }
+      if (event.provider !== provider || !event.eventId.trim() || !event.externalPaymentId.trim()) {
+        throw new ApiError(400, 'INVALID_PAYMENT_WEBHOOK_EVENT')
+      }
+
+      const client = getServiceClient()
+      let linkQuery = client.from('payment_links')
+        .select('id, organization_id, document_id, provider, external_payment_id, amount_minor, currency, status')
+        .eq('provider', provider)
+      if (event.paymentLinkId) {
+        // The provider-signed metadata ID is authoritative; Stripe reports a payment_intent ID
+        // that differs from the checkout-session ID stored at creation time.
+        if (!isUuid(event.paymentLinkId)) throw new ApiError(400, 'INVALID_PAYMENT_LINK_REFERENCE')
+        linkQuery = linkQuery.eq('id', event.paymentLinkId)
+      } else {
+        linkQuery = linkQuery.eq('external_payment_id', event.externalPaymentId)
+      }
+      if (event.documentId) {
+        if (!isUuid(event.documentId)) throw new ApiError(400, 'INVALID_COMMERCE_DOCUMENT_REFERENCE')
+        linkQuery = linkQuery.eq('document_id', event.documentId)
+      }
+      const { data: link, error: linkError } = await linkQuery.maybeSingle()
+      if (linkError) throw new ApiError(503, 'PAYMENT_LINK_LOOKUP_FAILED')
+      if (!link) throw new ApiError(404, 'PAYMENT_LINK_NOT_FOUND')
+      if ((event.amountMinor !== null && event.amountMinor !== Number(link.amount_minor))
+        || (event.currency !== null && event.currency.toUpperCase() !== link.currency.toUpperCase())) {
+        throw new ApiError(409, 'PAYMENT_AMOUNT_CURRENCY_MISMATCH')
+      }
+
+      const { data: existingEvent, error: existingError } = await client
+        .from('payment_webhook_events').select('id, organization_id, payment_link_id')
+        .eq('provider', provider).eq('external_event_id', event.eventId).maybeSingle()
+      if (existingError) throw new ApiError(503, 'PAYMENT_EVENT_LOOKUP_FAILED')
+      if (existingEvent) {
+        if (existingEvent.organization_id !== link.organization_id
+          || existingEvent.payment_link_id !== link.id) {
+          throw new ApiError(409, 'PAYMENT_EVENT_IDEMPOTENCY_CONFLICT')
+        }
+        return { eventId: event.eventId, duplicate: true }
+      }
+
+      const eventPayload = event.originalPayload
+      const rpcName = event.status === 'succeeded'
+        ? 'mark_payment_link_paid_and_win_deal'
+        : 'record_payment_webhook_event'
+      const rpcArgs = event.status === 'succeeded'
+        ? {
+          p_org_id: link.organization_id,
+          p_payment_link_id: link.id,
+          p_provider: provider,
+          p_external_event_id: event.eventId,
+          p_payload: eventPayload,
+        }
+        : {
+          p_org_id: link.organization_id,
+          p_payment_link_id: link.id,
+          p_provider: provider,
+          p_external_event_id: event.eventId,
+          p_event_type: event.status,
+          p_payload: eventPayload,
+        }
+      const { error: persistError } = await client.rpc(rpcName, rpcArgs)
+      if (persistError) {
+        if (/IDEMPOTENCY_CONFLICT/i.test(persistError.message)) {
+          throw new ApiError(409, 'PAYMENT_EVENT_IDEMPOTENCY_CONFLICT')
+        }
+        throw new ApiError(503, 'PAYMENT_EVENT_PERSIST_FAILED')
+      }
+      return { eventId: event.eventId, duplicate: false }
+    },
     async runSandbox(input) {
       try {
         return await createSandboxRunner().run({
@@ -419,6 +568,12 @@ function getCreemMetadata(payload: Record<string, unknown>): Record<string, unkn
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+}
+
+function isPaymentProvider(
+  value: string,
+): value is 'moyasar' | 'tap' | 'stripe' | 'paymob' {
+  return value === 'moyasar' || value === 'tap' || value === 'stripe' || value === 'paymob'
 }
 
 async function assertWithinQuota(client: SupabaseClient, organizationId: string): Promise<void> {

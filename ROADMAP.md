@@ -46,10 +46,24 @@
 - [x] Arabic RTL screens: knowledge onboarding, memory learning, time machine, ten-persona lab, six CRM views, inbox collaboration, ROI and executive brief
 - [x] Exit gate: typecheck, lint (0 warnings), all 114 tests, production build, `git diff --check`, and server-only bundle scan
 - [ ] P3 live retention/revenue gate: validate with live customer data and confirm measurable outcomes
-- [ ] P4+ connectors and automation — intentionally out of scope
+- [x] P3 scope closed; subsequent P4 work is tracked in the active section below
 
-## P4 — قريباً
-- [ ] Scope to be defined
+## P4 — IN PROGRESS
+
+### P4-A Power, Automation, and Commerce — COMPLETE
+- [x] P4 migration `202612270009`: 13 tenant-scoped tables, forced RLS, RPC-only writes, immutable audit logging, and globally idempotent payment webhooks
+- [x] Atomic `mark_payment_link_paid_and_win_deal` (paid link and invoice, CRM stage `won`, timeline note, ROI revenue)
+- [x] Multi-branch, multi-currency, and VAT calculations using exact integer (BigInt) minor-unit math
+- [x] Normalized Instagram, TikTok/Snap/Meta lead, Salla/Zid/Shopify, and payment trigger parsers
+- [x] SSRF-safe custom REST/GraphQL connector (reuses the DNS-pinned guard) and self-healing watchdog with schema-drift detection
+- [x] Branded RTL quote/invoice HTML and deterministic PDF generation; fail-closed Moyasar/Tap/Stripe/Paymob adapters with dry-run fallback
+- [x] Authenticated payment-link API and signed `/api/webhooks/payments/:provider` route
+- [x] Exit gate: typecheck, lint (0 warnings), all tests, production build, `git diff --check`, and server-only bundle scan
+- [ ] Live setup: verify Moyasar/Tap/Paymob request shapes in each provider sandbox before launch
+
+### P4-B — PENDING
+- [ ] UI screens, Smart Broadcast runner, Auto A/B Testing UI, and chat/canvas synchronization
+- [ ] P5+ features — out of scope
 
 ## P5 — قريباً
 - [ ] Scope to be defined

@@ -36,6 +36,7 @@ export async function createP0Database() {
     '202612270006_p2c_live_hardening.sql',
     '202612270007_p3_retention_core.sql',
     '202612270008_p3b_gates_and_merge.sql',
+    '202612270009_p4_power_and_commerce.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -55,7 +56,10 @@ export async function createP0Database() {
       token_topup_ledger, whatsapp_delivery_status_events,
       knowledge_sources, memory_entries, knowledge_gaps, blueprint_versions, crm_relations,
       duplicate_merge_logs, team_routing_rules, conversation_internal_notes, sla_policies,
-      sla_timers, roi_metrics_daily, executive_brief_configs, executive_brief_logs
+      sla_timers, roi_metrics_daily, executive_brief_configs, executive_brief_logs,
+      branches, currency_rates, tax_profiles, integration_connections, workflow_graphs,
+      webhook_drift_incidents, commerce_documents, payment_links, payment_webhook_events,
+      broadcast_campaigns, broadcast_recipients, ab_experiments, ab_assignments
     to anon, authenticated;
   `)
   return db
