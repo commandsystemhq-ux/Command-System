@@ -1,0 +1,5 @@
+include:
+  - path: ../.trigger.dev-upstream/webapp/docker-compose.yml
+    env_file: ../.trigger.dev-upstream/.env
+  - path: ../.trigger.dev-upstream/worker/docker-compose.yml
+    env_file: ../.trigger.dev-upstream/.env

@@ -17,6 +17,13 @@ export async function createP0Database() {
     as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
+    create or replace function auth.role()
+    returns text
+    language sql
+    stable
+    as $$
+      select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user)
+    $$;
   `)
 
   const migrations = [
@@ -24,6 +31,7 @@ export async function createP0Database() {
     '202612270002_p0_rls.sql',
     '202612270003_p0_rpc.sql',
     '202612270004_p1_crm.sql',
+    '202612270005_p2_agents_billing.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -37,7 +45,10 @@ export async function createP0Database() {
       profiles, organizations, organization_members, organization_secrets,
       audit_logs, organization_usage_limits, ai_usage_events,
       onboarding_sessions, onboarding_messages, system_blueprints, sandbox_runs,
-      sandbox_steps, stress_test_results, crm_entities, crm_records, crm_activities
+      sandbox_steps, stress_test_results, crm_entities, crm_records, crm_activities,
+      whatsapp_channels, conversations, messages, automation_rules, automation_runs,
+      webhook_endpoints, billing_subscriptions, billing_events, manual_payment_requests,
+      token_topup_ledger
     to anon, authenticated;
   `)
   return db
@@ -46,6 +57,7 @@ export async function createP0Database() {
 export async function setAuthUser(db: PGlite, userId: string | null) {
   await db.exec(
     `select set_config('request.jwt.claim.sub', ${userId ? `'${userId}'` : `''`}, false);
+     select set_config('request.jwt.claim.role', '${userId ? 'authenticated' : 'anon'}', false);
      set role ${userId ? 'authenticated' : 'anon'};`,
   )
 }

@@ -532,7 +532,7 @@ declare
   v_creator uuid;
   v_activity_id uuid;
 begin
-  if v_user_id is null then raise exception 'AUTH_REQUIRED'; end if;
+  if v_user_id is null and auth.role() <> 'service_role' then raise exception 'AUTH_REQUIRED'; end if;
   if not has_min_role(p_org_id, 'agent') then raise exception 'FORBIDDEN'; end if;
   select created_by into v_creator from crm_records
   where id = p_record_id and organization_id = p_org_id for update;
@@ -544,10 +544,13 @@ begin
   ) values (
     p_org_id, p_record_id,
     (select coalesce(max(sequence_number), 0) + 1 from crm_activities where record_id = p_record_id),
-    v_user_id, 'note', p_body, coalesce(p_metadata, '{}'::jsonb)
+    coalesce(v_user_id, (select created_by from organizations where id = p_org_id)),
+    'note', p_body, coalesce(p_metadata, '{}'::jsonb)
   )
   returning id into v_activity_id;
-  perform log_audit_event(p_org_id, 'user', 'crm.activity.appended', 'crm_activity',
+  perform log_audit_event(p_org_id,
+    case when v_user_id is null then 'system'::audit_actor_type else 'user'::audit_actor_type end,
+    'crm.activity.appended', 'crm_activity',
     v_activity_id::text, jsonb_build_object('record_id', p_record_id));
   return v_activity_id;
 end;

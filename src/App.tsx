@@ -16,14 +16,16 @@ import { generateSystemBlueprint, createDeterministicBlueprint } from './lib/bra
 import type { BusinessFacts } from './lib/brain/architect'
 import { validateBlueprintInLab } from './lib/sandbox/blueprintLab'
 import { respondWithGuardrails, type StressCaseResult } from './lib/sandbox/stressTester'
+import { AgentAutomationView, BillingView, UnifiedInboxView } from './components/P2Views'
 
-type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router'
+type ViewId = 'overview' | 'brain' | 'sandbox' | 'crm' | 'simulator' | 'members' | 'vault' | 'audit' | 'router' | 'inbox' | 'agents' | 'billing'
 type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
 const previewMode = !import.meta.env.VITE_SUPABASE_URL
   || !import.meta.env.VITE_SUPABASE_ANON_KEY
+  || import.meta.env.VITE_P2_LIVE_ENABLED !== 'true'
 
-const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' }> = [
+const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' | 'P1' | 'P2' }> = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦', priority: 'P1' },
   { id: 'brain', label: 'المهندس الذكي', icon: '✳', priority: 'P1' },
   { id: 'sandbox', label: 'مختبر الساندبوكس', icon: '⌘', priority: 'P1' },
@@ -33,6 +35,9 @@ const navItems: Array<{ id: ViewId; label: string; icon: string; priority: 'P0' 
   { id: 'vault', label: 'خزنة المفاتيح', icon: '◇', priority: 'P0' },
   { id: 'audit', label: 'سجل التدقيق', icon: '≡', priority: 'P0' },
   { id: 'router', label: 'موجّه النماذج والتكلفة', icon: '⌁', priority: 'P0' },
+  { id: 'inbox', label: 'صندوق الوارد الموحد', icon: '◉', priority: 'P2' },
+  { id: 'agents', label: 'فريق الوكلاء والأتمتة', icon: '⌘', priority: 'P2' },
+  { id: 'billing', label: 'الاشتراك والفوترة', icon: '＄', priority: 'P2' },
 ]
 
 const seedRecords: CRMRecord[] = [
@@ -242,7 +247,7 @@ function App() {
         </div>
         <nav aria-label="القائمة الرئيسية">
           <div className="nav-section-label">مساحة العمل</div>
-          {navItems.map((item) => (
+          {navItems.slice(0, 9).map((item) => (
             <button
               key={item.id}
               className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
@@ -254,9 +259,19 @@ function App() {
             </button>
           ))}
           <div className="nav-divider" />
-          <div className="nav-section-label">قريباً · P2+</div>
-          <button className="nav-item disabled" disabled><span className="nav-icon">⌘</span><span>تدفقات Trigger.dev</span><small>قريباً</small></button>
-          <button className="nav-item disabled" disabled><span className="nav-icon">↗</span><span>قنوات Meta الرسمية</span><small>قريباً</small></button>
+          <div className="nav-section-label">P2 · متاح للمعاينة</div>
+          {navItems.slice(9).map((item) => (
+            <button
+              key={item.id}
+              className={view === item.id ? `nav-item active ${item.priority.toLowerCase()}` : `nav-item ${item.priority.toLowerCase()}`}
+              onClick={() => setView(item.id)}
+            >
+              <span className="nav-icon">{item.icon}</span><span>{item.label}</span><small>P2</small>
+            </button>
+          ))}
+          <div className="nav-divider" />
+          <div className="nav-section-label">P3+ · قريباً</div>
+          <button className="nav-item disabled" disabled><span className="nav-icon">◫</span><span>التحليلات المتقدمة</span><small>قريباً</small></button>
         </nav>
         <button className="theme-toggle" onClick={() => setDark((value) => !value)}>
           <span>{dark ? '☀' : '☾'}</span>{dark ? 'الوضع الفاتح' : 'الوضع الداكن'}
@@ -288,6 +303,9 @@ function App() {
         {view === 'vault' && <Vault />}
         {view === 'audit' && <Audit />}
         {view === 'router' && <RouterView />}
+        {view === 'inbox' && <UnifiedInboxView demo={previewMode} />}
+        {view === 'agents' && <AgentAutomationView demo={previewMode} />}
+        {view === 'billing' && <BillingView demo={previewMode} />}
       </main>
       <RecordDrawer key={activeRecord?.id ?? 'record-drawer'} record={activeRecord} events={events} stages={stageLabels} fields={blueprint.crm.fields} onClose={() => setActiveRecord(null)} onAddNote={addNote} onSave={(recordId, title, data) => {
         setRecords((current) => current.map((record) => record.id === recordId ? { ...record, title, data } : record))

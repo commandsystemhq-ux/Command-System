@@ -10,27 +10,34 @@
 - [x] PGlite allow/deny and unit tests
 - [x] Exit gate: typecheck, tests, build
 
-## P1 Command Brain v1 + E2B Virtual Lab + Dynamic CRM v1 + Omnichannel Live Simulator — IN PROGRESS
-- [ ] P1 tables, forced RLS, RPC-only writes, and audit logging
-- [ ] Command Brain: six-pillar architect, Arabic voice/text, validated blueprint generation and chat editing
-- [ ] E2B server-only runner, local simulation, and bounded auto-debug loop
-- [ ] Five-persona stress tests and readiness scoring
-- [ ] Dynamic CRM grid, Kanban, calendar, and customer 360° timeline
-- [ ] Omnichannel local simulator with CRM/timeline sync
-- [ ] PGlite allow/deny and unit tests for P1 behaviors
-- [ ] Exit gate: typecheck, tests, build
+## P1 Command Brain v1 + Virtual Lab + Dynamic CRM v1 — COMPLETE
+- [x] P1 tables, forced RLS, RPC-only writes, and audit logging
+- [x] Command Brain: six-pillar architect, Arabic voice/text, validated blueprint generation and chat editing
+- [x] Server-only isolated runner, local simulation, and bounded auto-debug loop
+- [x] Five-persona stress tests and readiness scoring
+- [x] Dynamic CRM grid, Kanban, calendar, and customer 360° timeline
+- [x] Omnichannel local simulator with CRM/timeline sync
+- [x] PGlite allow/deny and unit tests for P1 behaviors
+- [x] Exit gate: typecheck, tests, build
 
-## P2
-- [ ] E2B isolated execution
+## P2 Durable Automations + Official WhatsApp + Billing — BUILD COMPLETE
+- [x] P2 tenant tables, forced RLS, audited RPCs, and idempotent token top-ups
+- [x] Four-agent squad, dialect mirroring, lead scoring, and control modes
+- [x] Trigger.dev durable workflow tasks and documented self-host setup
+- [x] Official Meta WhatsApp Cloud API, webhook verification, and voice transcription adapter
+- [x] Creem billing adapter, provider contracts, and manual payment workflow
+- [x] Arabic RTL inbox, automation, and billing preview screens
+- [x] Exit gate: typecheck, tests, build
+- [ ] Live launch gate: onboard the first 3–10 paying customers
 
-## P3
-- [ ] Messaging integrations
+## P3 — قريباً
+- [ ] Scope to be defined after P2 live-launch validation
 
-## P4
-- [ ] Analytics
+## P4 — قريباً
+- [ ] Scope to be defined
 
-## P5
-- [ ] Enterprise controls
+## P5 — قريباً
+- [ ] Scope to be defined
 
-## P6
-- [ ] Billing and external marketplaces
+## P6 — قريباً
+- [ ] Scope to be defined
