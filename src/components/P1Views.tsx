@@ -15,8 +15,12 @@ import { buildMergePreview, findDuplicateGroups, mergeDuplicateRecord, type Dupl
 import { evaluateFormula } from '../lib/crm/formulas'
 import { computeRollup, resolveRelatedRecords, type CRMRelationReference } from '../lib/crm/relationsAndRollups'
 import type { P2Workspace } from '../lib/p2/live'
+import './SimpleModeOverrides.css'
 
 export type Channel = 'whatsapp' | 'instagram' | 'web'
+const SIMPLE_CHANNEL_LABELS: Record<Channel | 'manual', string> = {
+  whatsapp: 'واتساب', instagram: 'إنستغرام', web: 'الموقع', manual: 'يدوي',
+}
 export type CRMStage = string
 export type CRMRecord = {
   id: string
@@ -365,6 +369,7 @@ export function CRMWorkspace({
   workspace,
   onMerged,
   loadNotice,
+  simple = false,
 }: {
   records: CRMRecord[]
   activities: TimelineEvent[]
@@ -376,6 +381,7 @@ export function CRMWorkspace({
   workspace?: P2Workspace
   onMerged?: (primaryId: string, duplicateId: string) => void | Promise<void>
   loadNotice?: string
+  simple?: boolean
 }) {
   const [mode, setMode] = useState<'grid' | 'kanban' | 'calendar' | 'gallery' | 'map' | 'timeline'>('kanban')
   const [query, setQuery] = useState('')
@@ -394,7 +400,7 @@ export function CRMWorkspace({
   useEffect(() => {
     const client = workspace?.client
     const organizationId = workspace?.organizationId
-    if (workspace?.status !== 'ready' || !client || !organizationId) {
+    if (simple || workspace?.status !== 'ready' || !client || !organizationId) {
       return
     }
     let active = true
@@ -418,7 +424,8 @@ export function CRMWorkspace({
       }
     })()
     return () => { active = false }
-  }, [workspace?.status, workspace?.client, workspace?.organizationId])
+  }, [simple, workspace?.status, workspace?.client, workspace?.organizationId])
+  const channelName = (channel: Channel | 'manual'): string => simple ? SIMPLE_CHANNEL_LABELS[channel] : channel
   const filtered = records.filter((record) =>
     `${record.title} ${record.contactName} ${record.phone}`.toLowerCase().includes(query.toLowerCase())
     && (filter === 'all' || record.channel === filter),
@@ -534,36 +541,68 @@ export function CRMWorkspace({
   return (
     <section className="card crm-workspace">
       <div className="crm-toolbar">
-        <div><span className="eyebrow">DYNAMIC CRM V1</span><h2>العملاء والفرص</h2></div>
-        <button className="primary" onClick={onAdd}>+ سجل جديد</button>
+        {simple
+          ? <div><h2>عملاؤك</h2></div>
+          : <div><span className="eyebrow">DYNAMIC CRM V1</span><h2>العملاء والفرص</h2></div>}
+        <button className="primary" onClick={onAdd}>{simple ? '+ عميل جديد' : '+ سجل جديد'}</button>
       </div>
       <div className="crm-controls">
-        <div className="view-switch">
-          {([
-            ['grid', 'جدول ذكي'], ['kanban', 'كانبان'], ['calendar', 'التقويم'],
-            ['gallery', 'معرض'], ['map', 'خريطة'], ['timeline', 'الجدول الزمني'],
-          ] as const).map(([key, label]) => (
-            <button className={mode === key ? 'selected' : ''} key={key} onClick={() => setMode(key)}>{label}</button>
-          ))}
-        </div>
+        {simple ? (
+          <>
+            <div className="view-switch simple-view-switch">
+              {([['grid', 'جدول'], ['kanban', 'كانبان'], ['calendar', 'التقويم']] as const).map(([key, label]) => (
+                <button className={mode === key ? 'selected' : ''} key={key} onClick={() => setMode(key)}>{label}</button>
+              ))}
+            </div>
+            <select
+              className="simple-extra-view"
+              aria-label="عرض إضافي"
+              value={mode === 'gallery' || mode === 'map' || mode === 'timeline' ? mode : ''}
+              onChange={(event) => setMode(event.target.value === '' ? 'kanban' : event.target.value as 'gallery' | 'map' | 'timeline')}
+            >
+              <option value="">عرض إضافي</option>
+              <option value="gallery">معرض</option>
+              <option value="map">خريطة</option>
+              <option value="timeline">الجدول الزمني</option>
+            </select>
+          </>
+        ) : (
+          <div className="view-switch">
+            {([
+              ['grid', 'جدول ذكي'], ['kanban', 'كانبان'], ['calendar', 'التقويم'],
+              ['gallery', 'معرض'], ['map', 'خريطة'], ['timeline', 'الجدول الزمني'],
+            ] as const).map(([key, label]) => (
+              <button className={mode === key ? 'selected' : ''} key={key} onClick={() => setMode(key)}>{label}</button>
+            ))}
+          </div>
+        )}
         {loadNotice && <p className="p3-notice" role="status">{loadNotice}</p>}
-        {relationError && <p className="p3-notice" role="status">{relationError}</p>}
-        <input aria-label="بحث في العملاء" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث عن عميل أو سجل..." />
+        {!simple && relationError && <p className="p3-notice" role="status">{relationError}</p>}
+        <input aria-label="بحث في العملاء" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={simple ? 'ابحث عن عميل...' : 'ابحث عن عميل أو سجل...'} />
         <select aria-label="تصفية القناة" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          <option value="all">كل القنوات</option><option value="whatsapp">WhatsApp</option>
-          <option value="instagram">Instagram</option><option value="web">Web</option><option value="manual">يدوي</option>
+          {simple ? (
+            <>
+              <option value="all">كل القنوات</option><option value="whatsapp">واتساب</option>
+              <option value="instagram">إنستغرام</option><option value="web">الموقع</option><option value="manual">يدوي</option>
+            </>
+          ) : (
+            <>
+              <option value="all">كل القنوات</option><option value="whatsapp">WhatsApp</option>
+              <option value="instagram">Instagram</option><option value="web">Web</option><option value="manual">يدوي</option>
+            </>
+          )}
         </select>
         <select aria-label="ترتيب السجلات" value={sortMode} onChange={(event) => setSortMode(event.target.value as 'recent' | 'name')}>
           <option value="recent">الأحدث</option><option value="name">حسب الاسم</option>
         </select>
-        <button className="secondary-button" onClick={() => duplicateGroups[0] && openDuplicateGroup(duplicateGroups[0])}>
+        {!simple && <button className="secondary-button" onClick={() => duplicateGroups[0] && openDuplicateGroup(duplicateGroups[0])}>
           كشف ودمج المكررين · {duplicateGroups.length}
-        </button>
+        </button>}
       </div>
 
       {mode === 'grid' && (
         <>
-        <div className="crm-grid-computations">
+        {!simple && <div className="crm-grid-computations">
           <label className="crm-formula-input">صيغة آمنة (AST)
             <input value={formula} maxLength={2_000} onChange={(event) => setFormula(event.target.value)} />
           </label>
@@ -582,20 +621,20 @@ export function CRMWorkspace({
               {rollupFields.map((field) => <option key={field.key} value={field.key}>{field.labelAr}</option>)}
             </select>
           </label>}
-        </div>
+        </div>}
         <div className="crm-table">
-          <div className="crm-table-head" style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(6, minmax(75px, .8fr))` }}>
+          <div className="crm-table-head" style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(${simple ? 3 : 6}, minmax(75px, .8fr))` }}>
             <span>العميل / الفرصة</span>
             {fields.map((field) => <span key={field.key}>{field.labelAr}</span>)}
-            <span>العلاقات</span><span>Rollup · {rollupOperation}</span><span>Formula</span><span>الحالة</span><span>القناة</span><span>القيمة</span>
+            {!simple && <><span>العلاقات</span><span>Rollup · {rollupOperation}</span><span>Formula</span></>}<span>الحالة</span><span>القناة</span><span>القيمة</span>
           </div>
           {visible.map((record) => (
-            <button className="crm-table-row" key={record.id} onClick={() => onOpen(record)} style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(6, minmax(75px, .8fr))` }}>
+            <button className="crm-table-row" key={record.id} onClick={() => onOpen(record)} style={{ gridTemplateColumns: `minmax(170px, 1.6fr) repeat(${fields.length}, minmax(90px, 1fr)) repeat(${simple ? 3 : 6}, minmax(75px, .8fr))` }}>
               <span><strong>{record.title}</strong><small>{record.contactName} · {record.phone}</small></span>
               {fields.map((field) => <span key={field.key}>{String(record.data?.[field.key] ?? '—')}</span>)}
-              <span>{relationCount(record) > 0 ? relationCount(record) : '—'}</span><span>{rollupValue(record)}</span><span>{formulaValue(record)}</span>
+              {!simple && <><span>{relationCount(record) > 0 ? relationCount(record) : '—'}</span><span>{rollupValue(record)}</span><span>{formulaValue(record)}</span></>}
               <span className={`stage-pill ${record.stage}`}>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</span>
-              <span>{record.channel}</span><span>{record.value}</span>
+              <span>{channelName(record.channel)}</span><span>{record.value}</span>
             </button>
           ))}
         </div>
@@ -614,7 +653,7 @@ export function CRMWorkspace({
               <div className="kanban-heading"><span><i className={`stage-dot ${stage.key}`} />{stage.label}</span><small>{visible.filter((record) => record.stage === stage.key).length}</small></div>
               {visible.filter((record) => record.stage === stage.key).map((record) => (
                 <article className="deal-card" draggable key={record.id} onDragStart={() => setDragged(record.id)} onClick={() => onOpen(record)}>
-                  <small>{record.channel}</small><strong>{record.title}</strong><span>{record.contactName}</span>
+                  <small>{channelName(record.channel)}</small><strong>{record.title}</strong><span>{record.contactName}</span>
                   <footer><span>{record.value}</span><span>{record.scheduledAt ? '◷ موعد' : '◉ متابعة'}</span></footer>
                 </article>
               ))}
@@ -643,7 +682,7 @@ export function CRMWorkspace({
       {mode === 'gallery' && <div className="p3-crm-gallery">
         {visible.map((record) => <article className="p3-crm-gallery-card" key={record.id}>
           <span className={`stage-pill ${record.stage}`}>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</span>
-          <small>{record.channel}</small><h3>{record.title}</h3><strong>{record.contactName}</strong>
+          <small>{channelName(record.channel)}</small><h3>{record.title}</h3><strong>{record.contactName}</strong>
           <p>{record.phone} · {record.value}</p>
           <div>{fields.slice(0, 3).map((field) => <span key={field.key}>{field.labelAr}: {String(record.data?.[field.key] ?? '—')}</span>)}</div>
           <button className="secondary-button" onClick={() => onOpen(record)}>فتح السجل</button>
@@ -680,13 +719,13 @@ export function CRMWorkspace({
       </div>}
 
       <div className="timeline-preview">
-        <div className="p1-card-heading"><div><span className="eyebrow">TIMELINE 360°</span><h3>آخر التفاعلات</h3></div><span>{activities.length} أحداث</span></div>
+        <div className="p1-card-heading"><div>{!simple && <span className="eyebrow">TIMELINE 360°</span>}<h3>آخر التفاعلات</h3></div><span>{activities.length} أحداث</span></div>
         {activities.slice(-3).reverse().map((activity) => (
           <button className="timeline-item" key={activity.id} onClick={() => {
             const record = records.find((item) => item.id === activity.recordId)
             if (record) onOpen(record)
           }}>
-            <i className={`timeline-dot ${activity.actor}`} /><strong>{activity.content}</strong><span>{activity.channel} · {activity.time}</span>
+            <i className={`timeline-dot ${activity.actor}`} /><strong>{activity.content}</strong><span>{channelName(activity.channel)} · {activity.time}</span>
           </button>
         ))}
       </div>
@@ -782,12 +821,14 @@ export function OmnichannelSimulator({
   fields,
   onSend,
   respond,
+  simple = false,
 }: {
   records: CRMRecord[]
   stages: Array<{ key: CRMStage; label: string }>
   fields: Array<{ key: string; labelAr: string }>
   onSend: (channel: Channel, text: string, response: string) => void
   respond: (text: string) => GuardrailReply
+  simple?: boolean
 }) {
   const [channel, setChannel] = useState<Channel>('whatsapp')
   const [text, setText] = useState('')
@@ -806,26 +847,32 @@ export function OmnichannelSimulator({
     setMessages((current) => ({ ...current, [channel]: [...current[channel], { sender: 'agent', text: reply.text }] }))
     setText('')
   }
-  const channelLabel: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram DM', web: 'Web Chat' }
+  const channelLabel: Record<Channel, string> = simple
+    ? { whatsapp: 'واتساب', instagram: 'إنستغرام', web: 'محادثة الموقع' }
+    : { whatsapp: 'WhatsApp', instagram: 'Instagram DM', web: 'Web Chat' }
   const snapshotFields = fields.slice(0, 2)
   return (
     <div className="simulator-layout">
       <section className="card simulator-chat">
-        <div className="p1-card-heading"><div><span className="eyebrow">OMNICHANNEL LIVE SIMULATOR</span><h2>المحاكي الشامل</h2></div><span className="sim-mode"><i /> محاكاة محلية</span></div>
+        <div className="p1-card-heading">{simple
+          ? <div><h2>جرّب كأنك عميل</h2></div>
+          : <div><span className="eyebrow">OMNICHANNEL LIVE SIMULATOR</span><h2>المحاكي الشامل</h2></div>}<span className="sim-mode"><i /> {simple ? 'تجربة آمنة' : 'محاكاة محلية'}</span></div>
         <div className="channel-tabs">
           {(['whatsapp', 'instagram', 'web'] as const).map((item) => <button className={channel === item ? `active ${item}` : ''} key={item} onClick={() => setChannel(item)}>{channelLabel[item]}</button>)}
         </div>
         <div className={`phone-frame ${channel}`}>
           <header><span className="channel-avatar">{channel === 'whatsapp' ? 'W' : channel === 'instagram' ? '◎' : '⌂'}</span><div><strong>{channelLabel[channel]}</strong><small>عميل تجريبي · نشط الآن</small></div><span className="live-tag"><i /> مباشر</span></header>
-          <div className="sim-messages">{messages[channel].map((item, index) => <div className={`sim-message ${item.sender}`} key={`${channel}-${index}`}>{item.text}<small>{item.sender === 'agent' ? 'Command System · الآن' : 'العميل · الآن'}</small></div>)}</div>
-          <form onSubmit={send}><input value={text} onChange={(event) => setText(event.target.value)} placeholder="اكتب رسالة تجريبية..." /><button className="primary">إرسال</button></form>
+          <div className="sim-messages">{messages[channel].map((item, index) => <div className={`sim-message ${item.sender}`} key={`${channel}-${index}`}>{item.text}<small>{item.sender === 'agent' ? (simple ? 'ردّ النظام · الآن' : 'Command System · الآن') : 'العميل · الآن'}</small></div>)}</div>
+          <form onSubmit={send}><input value={text} onChange={(event) => setText(event.target.value)} placeholder={simple ? 'اكتب كأنك عميل يسأل عن خدمتك...' : 'اكتب رسالة تجريبية...'} /><button className="primary">إرسال</button></form>
         </div>
-        <div className="guardrail-notice">الرد محاكاة محلية: تطبق قواعد الخصم والاسترجاع ولا تتصل بقنوات خارجية.</div>
+        <div className="guardrail-notice">{simple ? 'هذه تجربة آمنة: لن تُرسل أي رسالة حقيقية إلى عملائك.' : 'الرد محاكاة محلية: تطبق قواعد الخصم والاسترجاع ولا تتصل بقنوات خارجية.'}</div>
       </section>
       <section className="card live-crm-snapshot">
-        <div className="p1-card-heading"><div><span className="eyebrow">CRM LIVE SNAPSHOT</span><h2>لقطة CRM حية</h2></div><span className="record-count">{records.length} سجلات</span></div>
-        {records.slice(0, 4).map((record) => <div className="snapshot-row" key={record.id}><i>{record.contactName.slice(0, 1)}</i><div><strong>{record.contactName}</strong><span>{record.title} · {record.channel}{snapshotFields.map((field) => record.data?.[field.key] ? ` · ${field.labelAr}: ${String(record.data[field.key])}` : '').join('')}</span></div><small>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</small></div>)}
-        <div className="timeline-sync"><i>↻</i><span>تتزامن الرسائل والأنشطة في ملف العميل 360°</span></div>
+        <div className="p1-card-heading">{simple
+          ? <div><h2>عملاؤك الآن</h2></div>
+          : <div><span className="eyebrow">CRM LIVE SNAPSHOT</span><h2>لقطة CRM حية</h2></div>}<span className="record-count">{records.length} {simple ? 'عملاء' : 'سجلات'}</span></div>
+        {records.slice(0, 4).map((record) => <div className="snapshot-row" key={record.id}><i>{record.contactName.slice(0, 1)}</i><div><strong>{record.contactName}</strong><span>{record.title} · {simple ? SIMPLE_CHANNEL_LABELS[record.channel] : record.channel}{snapshotFields.map((field) => record.data?.[field.key] ? ` · ${field.labelAr}: ${String(record.data[field.key])}` : '').join('')}</span></div><small>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</small></div>)}
+        <div className="timeline-sync"><i>↻</i><span>{simple ? 'تظهر المحادثة تلقائيًا في ملف العميل' : 'تتزامن الرسائل والأنشطة في ملف العميل 360°'}</span></div>
       </section>
     </div>
   )

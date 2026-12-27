@@ -14,6 +14,7 @@ import {
   type P2Workspace,
 } from '../lib/p2/live'
 import './P2Views.css'
+import './SimpleModeOverrides.css'
 
 type UiMode = 'shadow' | 'autopilot' | 'human_takeover'
 type PaymentMethod = 'instapay' | 'payoneer' | 'bank_transfer'
@@ -39,6 +40,11 @@ const MODE_LABELS: Record<UiMode, string> = {
   shadow: 'Shadow · مراجعة قبل الإرسال',
   autopilot: 'Auto-Pilot · إرسال تلقائي',
   human_takeover: 'Human Takeover · بيد الفريق',
+}
+const SIMPLE_MODE_LABELS: Record<UiMode, string> = {
+  shadow: 'تُحفظ الردود المقترحة لتراجعها قبل الإرسال',
+  autopilot: 'يرد النظام على عملائك تلقائيًا',
+  human_takeover: 'أنت تتولى الرد على هذه المحادثة الآن',
 }
 
 const organizationMemberSchema = z.object({ user_id: z.string().uuid() })
@@ -74,6 +80,7 @@ function TeamCollaborationPanel({
   conversationCreatedAt,
   customerName,
   assignedUserId,
+  simple = false,
 }: {
   demo: boolean
   workspace: P2Workspace
@@ -81,6 +88,7 @@ function TeamCollaborationPanel({
   conversationCreatedAt?: string
   customerName: string
   assignedUserId?: string | null
+  simple?: boolean
 }) {
   const [members, setMembers] = useState<OrganizationMentionMember[]>(() =>
     demo ? [{ id: 'preview-user', username: 'sara', displayName: 'سارة' }] : [])
@@ -106,6 +114,7 @@ function TeamCollaborationPanel({
   const [now, setNow] = useState(() => Date.now())
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -195,10 +204,10 @@ function TeamCollaborationPanel({
         : null)
     }
     void load().catch((error: unknown) => {
-      if (active) setNotice(error instanceof Error ? error.message : 'تعذر تحميل تعاون الفريق.')
+      if (active) setNotice(simple ? 'تعذر تحميل الملاحظات.' : error instanceof Error ? error.message : 'تعذر تحميل تعاون الفريق.')
     })
     return () => { active = false }
-  }, [demo, workspace.status, workspace.client, workspace.organizationId, conversationId, conversationCreatedAt, assignedUserId])
+  }, [demo, workspace.status, workspace.client, workspace.organizationId, conversationId, conversationCreatedAt, assignedUserId, simple])
 
   const submitNote = async (event: FormEvent) => {
     event.preventDefault()
@@ -234,7 +243,7 @@ function TeamCollaborationPanel({
         ? `حُفظت الملاحظة؛ لم يتم العثور على: ${result.mentions.unknownHandles.join('، ')}`
         : 'حُفظت الملاحظة وأُرسلت تنبيهات الأعضاء المذكورين.')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'تعذر حفظ الملاحظة.')
+      setNotice(simple ? 'تعذر حفظ الملاحظة.' : error instanceof Error ? error.message : 'تعذر حفظ الملاحظة.')
     } finally {
       setBusy(false)
     }
@@ -342,6 +351,31 @@ function TeamCollaborationPanel({
 
   const slaStatus = timer ? evaluateSlaStatus(timer, now) : null
   const mentions = parseInternalMentions(noteBody, members)
+  const notesPanel = (
+      <div className="internal-notes-panel">
+        <h3>{simple ? '🔒 ملاحظات داخلية' : '🔒 ملاحظات داخلية سرية · @Mentions'}</h3>
+        {notes.map((note) => <article className="internal-note" key={note.id}>
+          <strong>{note.author}</strong><p>{note.body}</p><small>{new Date(note.createdAt).toLocaleString('ar')}</small>
+        </article>)}
+        <form onSubmit={(event) => void submitNote(event)}>
+          <textarea maxLength={4_000} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={simple ? `ملاحظة داخلية حول ${customerName}…` : `ملاحظة للفريق حول ${customerName}… استخدم @اسم العضو`} />
+          {mentions.unknownHandles.length > 0 && <small className="mention-warning">أسماء غير معروفة: {mentions.unknownHandles.join('، ')}</small>}
+          <button className="secondary-button" disabled={busy || !noteBody.trim()}>{simple ? 'إضافة ملاحظة' : 'إضافة ملاحظة داخلية'}</button>
+        </form>
+      </div>
+  )
+  if (simple) {
+    return (
+      <section className="team-collaboration-panel simple-notes-panel">
+        <label className="simple-switch">
+          <input type="checkbox" role="switch" checked={notesOpen} onChange={(event) => setNotesOpen(event.target.checked)} />
+          <span>ملاحظة داخلية (لا تُرسل للعميل)</span>
+        </label>
+        {notesOpen && notesPanel}
+        {notice && <p className="inbox-notice" role="status">{notice}</p>}
+      </section>
+    )
+  }
   return (
     <section className="team-collaboration-panel">
       <div className="team-routing-controls">
@@ -363,23 +397,13 @@ function TeamCollaborationPanel({
           ? <span className={`sla-badge sla-${slaStatus}`}>{formatSlaStatus(slaStatus)} · {formatSlaCountdown(timer!.resolutionDueAt, now)}</span>
           : <button className="text-button" disabled={busy || !conversationId} onClick={() => void startSla()}>بدء مؤقت SLA</button>}
       </div>
-      <div className="internal-notes-panel">
-        <h3>🔒 ملاحظات داخلية سرية · @Mentions</h3>
-        {notes.map((note) => <article className="internal-note" key={note.id}>
-          <strong>{note.author}</strong><p>{note.body}</p><small>{new Date(note.createdAt).toLocaleString('ar')}</small>
-        </article>)}
-        <form onSubmit={(event) => void submitNote(event)}>
-          <textarea maxLength={4_000} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={`ملاحظة للفريق حول ${customerName}… استخدم @اسم العضو`} />
-          {mentions.unknownHandles.length > 0 && <small className="mention-warning">أسماء غير معروفة: {mentions.unknownHandles.join('، ')}</small>}
-          <button className="secondary-button" disabled={busy || !noteBody.trim()}>إضافة ملاحظة داخلية</button>
-        </form>
-      </div>
+      {notesPanel}
       {notice && <p className="inbox-notice" role="status">{notice}</p>}
     </section>
   )
 }
 
-export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace: P2Workspace }) {
+export function UnifiedInboxView({ demo, workspace, simple = false }: { demo: boolean; workspace: P2Workspace; simple?: boolean }) {
   const [contactId, setContactId] = useState<string>(INBOX_CONTACTS[0].id)
   const [mode, setMode] = useState<UiMode>('shadow')
   const [draft, setDraft] = useState('أهلًا ريم، المنتج متوفر ويسعدنا مساعدتك في اختيار المقاس المناسب. هل تفضلين الاستلام أم التوصيل؟')
@@ -445,7 +469,7 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
             : null)
         }
       } catch {
-        if (active) setLiveError('تعذر تحميل المحادثات من Supabase.')
+        if (active) setLiveError(simple ? 'تعذر تحميل المحادثات.' : 'تعذر تحميل المحادثات من Supabase.')
       }
     }
     void refresh()
@@ -486,7 +510,7 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
       active = false
       void client.removeChannel(channel)
     }
-  }, [demo, workspace.status, workspace.client, workspace.organizationId, selectedConversationId, contactId])
+  }, [demo, workspace.status, workspace.client, workspace.organizationId, selectedConversationId, contactId, simple])
 
   useEffect(() => {
     if (demo || workspace.status !== 'ready' || !workspace.client || !workspace.organizationId || !selectedConversationId) {
@@ -599,9 +623,9 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
   return (
     <div className="p2-screen inbox-screen">
       <div className="p2-screen-heading">
-        <div><span className="eyebrow">WHATSAPP CLOUD API</span><h2>صندوق الوارد الموحد</h2></div>
+        <div>{!simple && <span className="eyebrow">WHATSAPP CLOUD API</span>}<h2>{simple ? 'رسائل عملائك' : 'محادثات العملاء'}</h2></div>
         <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
-          {demo ? 'معاينة تجريبية · بيانات محلية' : workspace.status === 'ready' ? 'متصل · Supabase Realtime' : workspaceLabel(workspace.status)}
+          {demo ? (simple ? 'معاينة تجريبية' : 'معاينة تجريبية · بيانات محلية') : workspace.status === 'ready' ? (simple ? 'متصل' : 'متصل · Supabase Realtime') : workspaceLabel(workspace.status, simple)}
         </span>
       </div>
       {liveError && <p className="inbox-notice" role="status">{liveError}</p>}
@@ -633,17 +657,19 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
               {item.unread > 0 && <span className="unread-count">{item.unread}</span>}
             </button>
           ))}
-          {!demo && contacts.length === 0 && <p className="inbox-notice">{workspace.status === 'ready' ? 'لا توجد محادثات بعد.' : workspaceLabel(workspace.status)}</p>}
+          {!demo && contacts.length === 0 && <p className="inbox-notice">{workspace.status === 'ready' ? 'لا توجد محادثات بعد.' : workspaceLabel(workspace.status, simple)}</p>}
         </section>
 
         <section className="card inbox-thread">
           <header className="thread-header">
             <span className="contact-avatar">{contact.name.slice(0, 1)}</span>
             <div><strong>{contact.name}</strong><small dir="ltr">{contact.phone}</small></div>
-            <span className="dialect-pill">{contact.dialect}</span>
-            <span className="agent-pill">{contact.agent}</span>
+            {!simple && <span className="dialect-pill">{contact.dialect}</span>}
+            {!simple && <span className="agent-pill">{contact.agent}</span>}
           </header>
-          {displayedMode === 'human_takeover' && selectedConversation && <div className="escalation-banner"><strong>تحتاج هذه المحادثة إلى تدخل بشري</strong><span>تم إيقاف الإرسال الآلي لحماية تجربة العميل.</span></div>}
+          {displayedMode === 'human_takeover' && selectedConversation && <div className="escalation-banner">{simple
+            ? <><strong>أنت تتولى الرد الآن</strong><span>أوقفنا الرد التلقائي في هذه المحادثة.</span></>
+            : <><strong>تحتاج هذه المحادثة إلى تدخل بشري</strong><span>تم إيقاف الإرسال الآلي لحماية تجربة العميل.</span></>}</div>}
           {(demo || selectedConversation) && <TeamCollaborationPanel
             demo={demo}
             workspace={workspace}
@@ -651,6 +677,7 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
             conversationCreatedAt={selectedConversation?.created_at}
             customerName={contact.name}
             assignedUserId={selectedConversation?.assigned_user_id}
+            simple={simple}
           />}
           <div className="thread-messages">
             {demo ? (
@@ -658,7 +685,7 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
                 <div className="thread-message incoming">هل المنتج متوفر؟ وأحتاج أعرف السعر والتوصيل. <small>10:24</small></div>
                 <div className="thread-message outgoing">أكيد، يسعدنا مساعدتك. <small>10:25 · ✓✓</small></div>
                 <div className="voice-note-card">
-                  <div className="p2-section-heading"><strong>رسالة صوتية · 0:08</strong><span>لهجة {contact.dialect}</span></div>
+                  <div className="p2-section-heading"><strong>رسالة صوتية · 0:08</strong>{!simple && <span>لهجة {contact.dialect}</span>}</div>
                   <audio controls preload="none" src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=" aria-label="تشغيل رسالة صوتية تجريبية" />
                   <p>التفريغ التجريبي: «أبغى أعرف إذا فيه توصيل للرياض»</p>
                 </div>
@@ -675,23 +702,36 @@ export function UnifiedInboxView({ demo, workspace }: { demo: boolean; workspace
                 {message.content}<small>{new Date(message.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}{message.direction === 'outbound' ? tick : ''}</small>
               </div>
             })}
-            {!demo && workspace.status !== 'ready' && <p className="inbox-notice">{workspaceLabel(workspace.status)}</p>}
+            {!demo && workspace.status !== 'ready' && <p className="inbox-notice">{workspaceLabel(workspace.status, simple)}</p>}
             {!demo && workspace.status === 'ready' && selectedConversation && displayedMessages.length === 0 && <p className="inbox-notice">لا توجد رسائل في هذه المحادثة بعد.</p>}
           </div>
-          <div className="thread-controls">
-            <label>وضع التحكم
-              <select value={displayedMode} disabled={!demo && !selectedConversation} onChange={(event) => changeMode(event.target.value as UiMode)}>
-                <option value="shadow">Shadow</option>
-                <option value="autopilot">Auto-Pilot</option>
-                <option value="human_takeover">Human Takeover</option>
-              </select>
-            </label>
-            <span className={`mode-description mode-${displayedMode}`}>{MODE_LABELS[displayedMode]}</span>
-            {displayedMode === 'human_takeover' && takeoverRemainingSeconds !== null && <span className="handback-timer">عودة تلقائية خلال {Math.ceil(takeoverRemainingSeconds / 60)} دقيقة</span>}
-          </div>
+          {simple ? (
+            <div className="thread-controls simple-reply-mode">
+              <span className="simple-reply-label">طريقة الرد</span>
+              <div className="simple-pill-group" role="group" aria-label="طريقة الرد">
+                <button type="button" className={displayedMode === 'autopilot' ? 'selected' : ''} aria-pressed={displayedMode === 'autopilot'} disabled={!demo && !selectedConversation} onClick={() => changeMode('autopilot')}>ردود تلقائية</button>
+                <button type="button" className={displayedMode === 'shadow' ? 'selected' : ''} aria-pressed={displayedMode === 'shadow'} disabled={!demo && !selectedConversation} onClick={() => changeMode('shadow')}>أراجع قبل الإرسال</button>
+                {displayedMode === 'human_takeover' && <button type="button" className="selected" aria-pressed="true">أنا أرد الآن</button>}
+              </div>
+              <span className={`mode-description mode-${displayedMode}`}>{SIMPLE_MODE_LABELS[displayedMode]}</span>
+              {displayedMode === 'human_takeover' && takeoverRemainingSeconds !== null && <span className="handback-timer">تعود مراجعة الردود تلقائيًا خلال {Math.ceil(takeoverRemainingSeconds / 60)} دقيقة</span>}
+            </div>
+          ) : (
+            <div className="thread-controls">
+              <label>وضع التحكم
+                <select value={displayedMode} disabled={!demo && !selectedConversation} onChange={(event) => changeMode(event.target.value as UiMode)}>
+                  <option value="shadow">Shadow</option>
+                  <option value="autopilot">Auto-Pilot</option>
+                  <option value="human_takeover">Human Takeover</option>
+                </select>
+              </label>
+              <span className={`mode-description mode-${displayedMode}`}>{MODE_LABELS[displayedMode]}</span>
+              {displayedMode === 'human_takeover' && takeoverRemainingSeconds !== null && <span className="handback-timer">عودة تلقائية خلال {Math.ceil(takeoverRemainingSeconds / 60)} دقيقة</span>}
+            </div>
+          )}
           {displayedMode === 'shadow' && (demo ? draftStatus === 'waiting' : Boolean(displayedDraft)) && (
             <div className="draft-box">
-              <div className="p2-section-heading"><strong>اقتراح Co-Pilot</strong><span>مراجعة قبل الإرسال</span></div>
+              <div className="p2-section-heading"><strong>{simple ? 'رد مقترح' : 'اقتراح Co-Pilot'}</strong><span>مراجعة قبل الإرسال</span></div>
               <textarea value={demo ? draft : displayedDraft?.content ?? ''} onChange={(event) => {
                 if (demo) setDraft(event.target.value)
                 else if (displayedDraft) setLiveDraft({ ...displayedDraft, content: event.target.value })
@@ -894,7 +934,7 @@ export function AgentAutomationView({ demo, workspace }: { demo: boolean; worksp
   return (
     <div className="p2-screen">
       <div className="p2-screen-heading">
-        <div><span className="eyebrow">DURABLE WORKFLOWS</span><h2>فريق الوكلاء والأتمتة</h2></div>
+        <div><span className="eyebrow">DURABLE WORKFLOWS</span><h2>إعدادات الوكلاء</h2></div>
         <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
           {demo ? 'معاينة تجريبية · Trigger.dev محلي' : workspace.status === 'ready' ? 'مزامن مع Supabase' : workspaceLabel(workspace.status)}
         </span>
@@ -1088,7 +1128,7 @@ export function BillingView({ demo, workspace }: { demo: boolean; workspace: P2W
   return (
     <div className="p2-screen">
       <div className="p2-screen-heading">
-        <div><span className="eyebrow">SUBSCRIPTIONS & USAGE</span><h2>الاشتراك والفوترة</h2></div>
+        <div><span className="eyebrow">SUBSCRIPTIONS & USAGE</span><h2>خطتك واستهلاكك</h2></div>
         <span className={demo ? 'p2-demo-badge' : workspace.status === 'ready' ? 'p2-connected-badge' : 'p2-demo-badge'}>
           {demo ? 'معاينة تجريبية · لا توجد دفعات حقيقية' : workspace.status === 'ready' ? 'متصل · الدفع عبر API الخادمي' : workspaceLabel(workspace.status)}
         </span>
@@ -1163,14 +1203,14 @@ export function BillingView({ demo, workspace }: { demo: boolean; workspace: P2W
   )
 }
 
-function workspaceLabel(status: P2Workspace['status']): string {
+function workspaceLabel(status: P2Workspace['status'], simple = false): string {
   switch (status) {
     case 'demo': return 'معاينة تجريبية'
     case 'loading': return 'جارٍ التحقق من الجلسة...'
-    case 'signed_out': return 'سجّل الدخول في Supabase لفتح بيانات المؤسسة.'
+    case 'signed_out': return simple ? 'سجّل الدخول لفتح بيانات نشاطك.' : 'سجّل الدخول في Supabase لفتح بيانات المؤسسة.'
     case 'no_org': return 'لا توجد مؤسسة مرتبطة بحسابك.'
     case 'ready': return 'متصل'
-    case 'error': return 'تعذر الاتصال؛ تحقق من إعدادات Supabase.'
+    case 'error': return simple ? 'تعذر الاتصال؛ حاول مرة أخرى.' : 'تعذر الاتصال؛ تحقق من إعدادات Supabase.'
   }
 }
 

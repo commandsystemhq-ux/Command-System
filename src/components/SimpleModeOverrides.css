@@ -1,0 +1,20 @@
+/* Customer-facing simple mode: clean pills, switch, and extra-view select. */
+.simple-view-switch { gap: 6px; padding: 4px; border-radius: 99px; background: rgba(5, 11, 24, .6); }
+.simple-view-switch button { border-radius: 99px; padding: 8px 18px; font-size: 12px; }
+.simple-view-switch button.selected { background: rgba(0, 212, 255, .16); color: #00d4ff; box-shadow: inset 0 0 0 1px rgba(0, 212, 255, .35); }
+.crm-controls select.simple-extra-view { padding: 7px 12px; border-radius: 99px; font-size: 11px; }
+
+.simple-notes-panel { margin-top: 6px; }
+.simple-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.simple-switch input { appearance: none; position: relative; width: 34px; height: 18px; margin: 0; border: 1px solid var(--line); border-radius: 99px; background: rgba(5, 11, 24, .8); cursor: pointer; transition: background .15s, border-color .15s; }
+.simple-switch input::after { content: ''; position: absolute; top: 2px; inset-inline-start: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: inset-inline-start .15s, background .15s; }
+.simple-switch input:checked { border-color: rgba(0, 212, 255, .5); background: rgba(0, 212, 255, .2); }
+.simple-switch input:checked::after { inset-inline-start: 18px; background: #00d4ff; }
+.simple-switch input:focus-visible { outline: 2px solid #00d4ff; outline-offset: 2px; }
+
+.simple-reply-mode { align-items: center; }
+.simple-reply-label { color: var(--muted); font-size: 11px; }
+.simple-pill-group { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 99px; background: rgba(5, 11, 24, .6); }
+.simple-pill-group button { border: 0; border-radius: 99px; padding: 7px 14px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.simple-pill-group button.selected { background: rgba(0, 212, 255, .16); color: #00d4ff; box-shadow: inset 0 0 0 1px rgba(0, 212, 255, .35); }
+.simple-pill-group button:disabled { opacity: .5; cursor: not-allowed; }
