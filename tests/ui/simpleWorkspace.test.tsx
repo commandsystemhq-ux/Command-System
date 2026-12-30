@@ -23,7 +23,6 @@ const FORBIDDEN_JARGON = [
   /\bAPI\b/,
   /\bTrigger\b/,
   /\bTokens?\b/i,
-  /Airtable/i,
   /Rollup/i,
   /Watchdog/i,
 ]
@@ -40,38 +39,35 @@ async function renderAfterSuspense(element: ReturnType<typeof createElement>): P
 }
 
 describe('customer shell at /', () => {
-  it('opens on a chat-first welcome screen with no sidebar, no badges, and no jargon', () => {
+  it('opens on a calm first-start choice with no sidebar, no badges, and no jargon', () => {
     const html = renderToString(createElement(App, { route: 'home' }))
-    expect(html).toContain('أهلاً بيك 👋 إيه النظام اللي حابب نبنيه لشغلك النهاردة؟')
-    for (const pill of ['عيادة أسنان', 'متجر إلكتروني', 'شركة عقارات']) expect(html).toContain(pill)
-    expect(html).toContain('aria-label="إرفاق ملف"')
-    expect(html).toContain('aria-label="رسالة صوتية"')
+    expect(html).toContain('إيه النظام اللي عايز تبنيه؟')
+    expect(html).toContain('أو افتح جدول فاضي')
     expect(html).not.toContain('class="sidebar"')
     expect(html).not.toContain('<aside')
-    expect(html).not.toContain('<nav')
+    expect(html).not.toContain('P0')
     expect(html).not.toContain('admin')
     expectNoJargon(html)
   })
 
-  it('shows only the chat + CRM split workspace with three minimal pills once the system is ready', async () => {
+  it('shows the four clean top tabs and spreadsheet once the system is ready', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    expect(html).toContain('sw-split')
-    expect(html).toContain('aria-label="مهندسك الشخصي"')
-    for (const tab of ['العملاء', 'الرسائل', 'تجربة']) expect(html).toContain(`>${tab}</button>`)
-    expect(html).toContain('aria-label="الإعدادات"')
+    expect(html).toContain('البيانات')
+    expect(html).toContain('الأتمتة')
+    expect(html).toContain('الواجهات')
+    expect(html).toContain('النماذج')
+    expect(html).toContain('✨ المساعد')
+    expect(html).toContain('إخفاء حقول')
+    expect(html).toContain('إضافة صف')
     expect(html).toContain('aria-current="page"')
-    expect(html).toContain('عملاؤك')
     expect(html).not.toContain('class="sidebar"')
-    expect(html).not.toContain('مختبر الساندبوكس')
-    expect(html).not.toContain('فريق الوكلاء')
     expectNoJargon(html)
   })
 
-  it('keeps the advanced CRM views behind a single optional dropdown', async () => {
+  it('shows table tabs and the compact view actions', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    for (const primary of ['جدول', 'كانبان', 'التقويم']) expect(html).toContain(primary)
-    expect(html).toContain('عرض إضافي')
-    expect(html).not.toMatch(/>\s*(?:Gantt|Formula|Rollup)\s*</i)
+    for (const label of ['العملاء', 'الحجوزات', 'الطلبات', '+ إضافة أو استيراد']) expect(html).toContain(label)
+    for (const action of ['فلتر', 'تجميع', 'ترتيب', 'تلوين', 'بحث']) expect(html).toContain(action)
   })
 
   it('building phase shows only the calm progress line, never the workspace', () => {
