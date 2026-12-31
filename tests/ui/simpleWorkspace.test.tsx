@@ -66,7 +66,7 @@ describe('customer shell at /', () => {
 
   it('shows table tabs and the compact view actions', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    for (const label of ['العملاء', 'الحجوزات', 'الطلبات', '+ إضافة أو استيراد']) expect(html).toContain(label)
+    for (const label of ['العملاء', 'الحجوزات', 'الطلبات', '+ إضافة جدول']) expect(html).toContain(label)
     for (const action of ['فلتر', 'تجميع', 'ترتيب', 'تلوين', 'بحث']) expect(html).toContain(action)
   })
 

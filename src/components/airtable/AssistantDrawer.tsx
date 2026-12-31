@@ -12,6 +12,9 @@ export function AssistantDrawer({ system, onClose }: { system: CommandSystem; on
     if (/عمود|حقل/i.test(text)) {
       system.applyCustomerEdit('أضف حقل المدينة')
       setResult('تمت إضافة العمود وإعداده.')
+    } else if (/صف|سجل/i.test(text)) {
+      system.addRecord('عميل جديد', 'سجل جديد', 'manual', {})
+      setResult('تمت إضافة صف جديد إلى الجدول.')
     } else if (/أتمتة|متابعة/i.test(text)) {
       setResult('تم تجهيز المتابعة؛ يمكنك مراجعتها في الأتمتة.')
     } else if (/فورم|نموذج/i.test(text)) {

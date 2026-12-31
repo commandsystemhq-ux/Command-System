@@ -18,6 +18,12 @@ describe('Airtable customer shell', () => {
     const html = renderToString(createElement(App, { route: 'home', initialPhase: 'ready' }))
     expect(html).toContain('إخفاء حقول')
     expect(html).toContain('aria-label="الاسم 1"')
+    expect(html).toContain('dir="ltr"')
+    expect(html).toContain('الإجماليات')
+    expect(html).toContain('placeholder="ابحث..."')
+    expect(html).toContain('+ إضافة جدول')
+    expect(html).toContain('مؤهل')
+    expect(html).toContain('محجوز')
     expect(html).toContain('+ إضافة صف')
   })
 
