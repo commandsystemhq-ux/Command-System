@@ -26,6 +26,7 @@ import { createTriggerWebhookHandler } from './triggerWebhooks'
 import { scheduleBroadcastCampaign } from '../commerce/broadcastScheduler'
 import { loadAudienceContacts, loadBroadcastCampaign } from '../commerce/broadcastSupabaseStore'
 import type { SchemaSnapshot } from '../../lib/automation/watchdog'
+import type { AirtableRpcOperation } from '../../lib/airtable/schemas'
 
 let serviceClient: SupabaseClient | undefined
 
@@ -124,6 +125,25 @@ export function createDefaultApiServices(): ApiServices {
       if (error) throw new ApiError(503, 'MEMBERSHIP_LOOKUP_FAILED')
       if (!data || !['owner', 'manager', 'agent', 'viewer'].includes(data.role)) return null
       return { role: data.role as ApiMembership['role'] }
+    },
+    async airtableRpc(input: {
+      accessToken: string
+      organizationId: string
+      operation: AirtableRpcOperation | 'get_at_workspace_snapshot'
+      args: Record<string, unknown>
+    }): Promise<unknown> {
+      const { data, error } = await getUserClient(input.accessToken).rpc(input.operation, {
+        p_org_id: input.organizationId,
+        ...input.args,
+      })
+      if (error) {
+        if (error.code === '42501') throw new ApiError(403, 'FORBIDDEN')
+        if (error.code === 'P0002') throw new ApiError(404, 'AIRTABLE_ITEM_NOT_FOUND')
+        if (error.code === '55000') throw new ApiError(409, 'AIRTABLE_OPERATION_CONFLICT')
+        console.warn(JSON.stringify({ event: 'airtable_rpc_failed', code: 'AIRTABLE_RPC_FAILED' }))
+        throw new ApiError(400, 'AIRTABLE_RPC_FAILED')
+      }
+      return data
     },
     verifyWhatsAppSignature(rawBody, signature) {
       return verifyWhatsAppSignature(rawBody, signature, process.env.WHATSAPP_APP_SECRET)

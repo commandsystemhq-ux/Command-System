@@ -1,0 +1,401 @@
+import { z } from 'zod'
+import { callP2Api } from '../p2/live'
+import { fractionalIndexBetween } from './fractionalIndex'
+import { airtableRpcArguments, type AirtableRpcOperation } from './schemas'
+
+const rowSchema = z.record(z.string(), z.unknown())
+const snapshotSchema = z.object({
+  workspaces: z.array(rowSchema),
+  bases: z.array(rowSchema),
+  tables: z.array(rowSchema),
+  fields: z.array(rowSchema),
+  records: z.array(rowSchema),
+  views: z.array(rowSchema),
+})
+
+export type AirtableSnapshot = z.infer<typeof snapshotSchema>
+
+export type AirtableStoreContext = {
+  organizationId: string | null
+  accessToken: string | null
+  offline: boolean
+}
+
+const OFFLINE_STORAGE_KEY = 'command-system:airtable:store:v1'
+const HISTORY_STORAGE_PREFIX = 'command-system:airtable:history:v1:'
+const BATCHED_OPERATIONS = new Set<AirtableRpcOperation>([
+  'create_at_table', 'update_at_table', 'create_at_field', 'update_at_field',
+  'create_at_record', 'patch_at_record_cells', 'delete_at_record', 'restore_at_record',
+  'create_at_view', 'update_at_view',
+])
+const historyEntrySchema = z.object({
+  batchId: z.string().uuid(),
+  before: snapshotSchema.optional(),
+  after: snapshotSchema.optional(),
+})
+const historySchema = z.object({
+  undo: z.array(historyEntrySchema),
+  redo: z.array(historyEntrySchema),
+})
+
+type OperationHistory = z.infer<typeof historySchema>
+
+function historyKey(baseId: string): string {
+  return `${HISTORY_STORAGE_PREFIX}${encodeURIComponent(baseId)}`
+}
+
+function readHistory(baseId: string): OperationHistory {
+  const stored = window.localStorage.getItem(historyKey(baseId))
+  if (!stored) return { undo: [], redo: [] }
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(stored) as unknown
+  } catch {
+    throw new Error('AIRTABLE_HISTORY_INVALID')
+  }
+  const parsed = historySchema.safeParse(decoded)
+  if (!parsed.success) throw new Error('AIRTABLE_HISTORY_INVALID')
+  return parsed.data
+}
+
+function writeHistory(baseId: string, history: OperationHistory): void {
+  window.localStorage.setItem(historyKey(baseId), JSON.stringify(history))
+}
+
+function publishHistoryState(baseId: string): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('airtable:history-state', {
+    detail: { baseId, ...readAirtableHistoryState(baseId) },
+  }))
+}
+
+export function emptyAirtableSnapshot(): AirtableSnapshot {
+  return { workspaces: [], bases: [], tables: [], fields: [], records: [], views: [] }
+}
+
+function readOfflineSnapshot(): AirtableSnapshot {
+  const raw = window.localStorage.getItem(OFFLINE_STORAGE_KEY)
+  if (!raw) return emptyAirtableSnapshot()
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(raw) as unknown
+  } catch {
+    throw new Error('AIRTABLE_LOCAL_DATA_INVALID')
+  }
+  const parsed = snapshotSchema.safeParse(decoded)
+  if (!parsed.success) throw new Error('AIRTABLE_LOCAL_DATA_INVALID')
+  return parsed.data
+}
+
+function writeOfflineSnapshot(snapshot: AirtableSnapshot): void {
+  window.localStorage.setItem(OFFLINE_STORAGE_KEY, JSON.stringify(snapshot))
+}
+
+function requiredString(args: Record<string, unknown>, key: string): string {
+  const value = args[key]
+  if (typeof value !== 'string' || value.length === 0) throw new Error('INVALID_AIRTABLE_ARGUMENT')
+  return value
+}
+
+function optionalString(args: Record<string, unknown>, key: string, fallback: string): string {
+  const value = args[key]
+  return typeof value === 'string' ? value : fallback
+}
+
+function findRow(rows: Record<string, unknown>[], id: string): Record<string, unknown> {
+  const row = rows.find((item) => item.id === id)
+  if (!row) throw new Error('AIRTABLE_ITEM_NOT_FOUND')
+  return row
+}
+
+function applyOfflineOperation(
+  snapshot: AirtableSnapshot,
+  operation: AirtableRpcOperation,
+  args: Record<string, unknown>,
+  organizationId: string,
+): string {
+  const now = new Date().toISOString()
+  const id = () => crypto.randomUUID()
+  const result = (() => {
+    switch (operation) {
+      case 'create_at_workspace': {
+        const newId = id()
+        snapshot.workspaces.push({ id: newId, organization_id: organizationId, name: requiredString(args, 'p_name'), created_at: now })
+        return newId
+      }
+      case 'update_at_workspace': {
+        const row = findRow(snapshot.workspaces, requiredString(args, 'p_workspace_id'))
+        row.name = requiredString(args, 'p_name')
+        return String(row.id)
+      }
+      case 'delete_at_workspace': {
+        const workspaceId = requiredString(args, 'p_workspace_id')
+        if (snapshot.bases.some((base) => base.workspace_id === workspaceId)) throw new Error('WORKSPACE_NOT_EMPTY')
+        snapshot.workspaces = snapshot.workspaces.filter((row) => row.id !== workspaceId)
+        return workspaceId
+      }
+      case 'create_at_base': {
+        const newId = id()
+        snapshot.bases.push({
+          id: newId, organization_id: organizationId, workspace_id: requiredString(args, 'p_workspace_id'),
+          name: requiredString(args, 'p_name'), icon: optionalString(args, 'p_icon', 'grid'),
+          color: optionalString(args, 'p_color', '#00d4ff'), default_currency: optionalString(args, 'p_default_currency', 'SAR'),
+          created_at: now, updated_at: now,
+        })
+        return newId
+      }
+      case 'update_at_base': {
+        const row = findRow(snapshot.bases, requiredString(args, 'p_base_id'))
+        Object.assign(row, {
+          name: requiredString(args, 'p_name'), icon: requiredString(args, 'p_icon'),
+          color: requiredString(args, 'p_color'), default_currency: requiredString(args, 'p_default_currency'), updated_at: now,
+        })
+        return String(row.id)
+      }
+      case 'delete_at_base': {
+        const baseId = requiredString(args, 'p_base_id')
+        if (snapshot.tables.some((table) => table.base_id === baseId)) throw new Error('BASE_NOT_EMPTY')
+        snapshot.bases = snapshot.bases.filter((row) => row.id !== baseId)
+        return baseId
+      }
+      case 'create_at_table': {
+        const baseId = requiredString(args, 'p_base_id')
+        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+          snapshot.tables.filter((table) => table.base_id === baseId).at(-1)?.position as string | undefined ?? null,
+          null,
+        ))
+        const newId = id()
+        snapshot.tables.push({
+          id: newId, organization_id: organizationId, base_id: baseId, name: requiredString(args, 'p_name'),
+          description: null, icon: 'table', color: '#00d4ff', position, is_hidden: false,
+          deleted_at: null, created_at: now, updated_at: now,
+        })
+        return newId
+      }
+      case 'update_at_table': {
+        const row = findRow(snapshot.tables, requiredString(args, 'p_table_id'))
+        Object.assign(row, {
+          name: requiredString(args, 'p_name'), description: args.p_description,
+          position: requiredString(args, 'p_position'), is_hidden: args.p_is_hidden, updated_at: now,
+        })
+        return String(row.id)
+      }
+      case 'delete_at_table':
+      case 'restore_at_table': {
+        const row = findRow(snapshot.tables, requiredString(args, 'p_table_id'))
+        row.deleted_at = operation === 'delete_at_table' ? now : null
+        row.updated_at = now
+        return String(row.id)
+      }
+      case 'create_at_field': {
+        const tableId = requiredString(args, 'p_table_id')
+        const relatedFields = snapshot.fields.filter((field) => field.table_id === tableId)
+        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+          relatedFields.at(-1)?.position as string | undefined ?? null, null,
+        ))
+        const newId = id()
+        snapshot.fields.push({
+          id: newId, organization_id: organizationId, table_id: tableId, name: requiredString(args, 'p_name'),
+          field_type: requiredString(args, 'p_field_type'), description: args.p_description ?? null,
+          options: args.p_options ?? {}, default_value: args.p_default_value ?? null,
+          is_primary: args.p_is_primary ?? false, position, created_at: now, updated_at: now,
+        })
+        return newId
+      }
+      case 'update_at_field': {
+        const row = findRow(snapshot.fields, requiredString(args, 'p_field_id'))
+        Object.assign(row, {
+          name: requiredString(args, 'p_name'),
+          description: args.p_description ?? null,
+          field_type: requiredString(args, 'p_field_type'),
+          options: args.p_options ?? {},
+          default_value: args.p_default_value ?? null,
+          is_primary: args.p_is_primary ?? false,
+          position: requiredString(args, 'p_position'),
+          updated_at: now,
+        })
+        return String(row.id)
+      }
+      case 'delete_at_field': {
+        const fieldId = requiredString(args, 'p_field_id')
+        snapshot.fields = snapshot.fields.filter((row) => row.id !== fieldId)
+        return fieldId
+      }
+      case 'create_at_record': {
+        const tableId = requiredString(args, 'p_table_id')
+        const relatedRecords = snapshot.records.filter((row) => row.table_id === tableId)
+        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+          relatedRecords.at(-1)?.position as string | undefined ?? null, null,
+        ))
+        const newId = id()
+        snapshot.records.push({
+          id: newId, organization_id: organizationId, table_id: tableId,
+          cells: args.p_cells ?? {}, position, autonumber: relatedRecords.length + 1,
+          created_at: now, updated_at: now, created_by: null, updated_by: null, deleted_at: null,
+        })
+        return newId
+      }
+      case 'patch_at_record_cells': {
+        const row = findRow(snapshot.records, requiredString(args, 'p_record_id'))
+        const cells = row.cells
+        if (typeof cells !== 'object' || cells === null || Array.isArray(cells)) throw new Error('AIRTABLE_LOCAL_DATA_INVALID')
+        row.cells = { ...cells, ...(args.p_patch as Record<string, unknown>) }
+        row.updated_at = now
+        return String(row.id)
+      }
+      case 'delete_at_record':
+      case 'restore_at_record': {
+        const row = findRow(snapshot.records, requiredString(args, 'p_record_id'))
+        row.deleted_at = operation === 'delete_at_record' ? now : null
+        row.updated_at = now
+        return String(row.id)
+      }
+      case 'create_at_view': {
+        const newId = id()
+        snapshot.views.push({
+          id: newId, organization_id: organizationId, table_id: requiredString(args, 'p_table_id'),
+          name: requiredString(args, 'p_name'), view_type: requiredString(args, 'p_view_type'),
+          config: args.p_config ?? {}, position: optionalString(args, 'p_position', 'a0'),
+          is_personal: args.p_is_personal ?? false, is_locked: args.p_is_locked ?? false, created_at: now, updated_at: now,
+        })
+        return newId
+      }
+      case 'update_at_view': {
+        const row = findRow(snapshot.views, requiredString(args, 'p_view_id'))
+        Object.assign(row, {
+          name: requiredString(args, 'p_name'),
+          view_type: requiredString(args, 'p_view_type'),
+          config: args.p_config ?? {},
+          position: requiredString(args, 'p_position'),
+          is_personal: args.p_is_personal ?? false,
+          is_locked: args.p_is_locked ?? false,
+          updated_at: now,
+        })
+        return String(row.id)
+      }
+      case 'delete_at_view': {
+        const viewId = requiredString(args, 'p_view_id')
+        snapshot.views = snapshot.views.filter((row) => row.id !== viewId)
+        return viewId
+      }
+      case 'undo_at_operation_batch':
+      case 'redo_at_operation_batch':
+        throw new Error('OFFLINE_HISTORY_NOT_AVAILABLE')
+    }
+  })()
+  writeOfflineSnapshot(snapshot)
+  return result
+}
+
+export async function loadAirtableSnapshot(context: AirtableStoreContext): Promise<AirtableSnapshot> {
+  if (context.organizationId && context.accessToken) {
+    const raw = await callP2Api<unknown>('/api/airtable/snapshot', context.accessToken, {
+      organizationId: context.organizationId,
+    })
+    const parsed = snapshotSchema.safeParse(raw)
+    if (!parsed.success) throw new Error('AIRTABLE_SNAPSHOT_INVALID')
+    return parsed.data
+  }
+  if (!context.offline) throw new Error('AIRTABLE_SESSION_REQUIRED')
+  return readOfflineSnapshot()
+}
+
+export async function executeAirtableOperation(
+  context: AirtableStoreContext,
+  operation: AirtableRpcOperation,
+  args: Record<string, unknown>,
+  baseId?: string,
+): Promise<string> {
+  const tracked = BATCHED_OPERATIONS.has(operation) && Boolean(baseId)
+  const batchId = tracked
+    ? (typeof args.p_batch_id === 'string' ? args.p_batch_id : crypto.randomUUID())
+    : undefined
+  const operationArgs = batchId ? { ...args, p_batch_id: batchId } : args
+  const parsedArgs = airtableRpcArguments[operation].safeParse(operationArgs)
+  if (!parsedArgs.success) throw new Error('INVALID_AIRTABLE_ARGUMENT')
+  const validatedArgs = parsedArgs.data
+  if (context.organizationId && context.accessToken) {
+    const result = await callP2Api<{ result: unknown }>('/api/airtable/rpc', context.accessToken, {
+      organizationId: context.organizationId,
+      operation,
+      args: validatedArgs,
+    })
+    if (typeof result.result !== 'string') throw new Error('AIRTABLE_RPC_RESULT_INVALID')
+    if (tracked && batchId && baseId) {
+      const history = readHistory(baseId)
+      if (history.undo.at(-1)?.batchId !== batchId) history.undo = [...history.undo, { batchId }].slice(-50)
+      history.redo = []
+      writeHistory(baseId, history)
+      publishHistoryState(baseId)
+    }
+    return result.result
+  }
+  if (!context.offline) throw new Error('AIRTABLE_SESSION_REQUIRED')
+  const parsed = snapshotSchema.safeParse(readOfflineSnapshot())
+  if (!parsed.success) throw new Error('AIRTABLE_LOCAL_DATA_INVALID')
+  const before = tracked ? snapshotSchema.parse(JSON.parse(JSON.stringify(parsed.data)) as unknown) : undefined
+  const result = applyOfflineOperation(parsed.data, operation, validatedArgs, context.organizationId ?? 'offline')
+  if (tracked && batchId && baseId && before) {
+    const history = readHistory(baseId)
+    const after = readOfflineSnapshot()
+    const previous = history.undo.at(-1)
+    history.undo = previous?.batchId === batchId
+      ? [...history.undo.slice(0, -1), { ...previous, after }]
+      : [...history.undo, { batchId, before, after }].slice(-50)
+    history.redo = []
+    writeHistory(baseId, history)
+    publishHistoryState(baseId)
+  }
+  return result
+}
+
+export function readAirtableHistoryState(baseId: string): { canUndo: boolean; canRedo: boolean } {
+  const history = readHistory(baseId)
+  return { canUndo: history.undo.length > 0, canRedo: history.redo.length > 0 }
+}
+
+export async function undoAirtableOperation(context: AirtableStoreContext, baseId: string): Promise<void> {
+  const history = readHistory(baseId)
+  const entry = history.undo[history.undo.length - 1]
+  if (!entry) return
+  if (context.organizationId && context.accessToken) {
+    await callP2Api('/api/airtable/rpc', context.accessToken, {
+      organizationId: context.organizationId,
+      operation: 'undo_at_operation_batch',
+      args: { p_base_id: baseId, p_batch_id: entry.batchId },
+    })
+  } else if (context.offline && entry.before) {
+    writeOfflineSnapshot(entry.before)
+  } else if (!context.offline) {
+    throw new Error('AIRTABLE_SESSION_REQUIRED')
+  } else {
+    throw new Error('AIRTABLE_HISTORY_IMAGE_MISSING')
+  }
+  history.undo = history.undo.slice(0, -1)
+  history.redo = [...history.redo, entry].slice(-50)
+  writeHistory(baseId, history)
+  publishHistoryState(baseId)
+}
+
+export async function redoAirtableOperation(context: AirtableStoreContext, baseId: string): Promise<void> {
+  const history = readHistory(baseId)
+  const entry = history.redo[history.redo.length - 1]
+  if (!entry) return
+  if (context.organizationId && context.accessToken) {
+    await callP2Api('/api/airtable/rpc', context.accessToken, {
+      organizationId: context.organizationId,
+      operation: 'redo_at_operation_batch',
+      args: { p_base_id: baseId, p_batch_id: entry.batchId },
+    })
+  } else if (context.offline && entry.after) {
+    writeOfflineSnapshot(entry.after)
+  } else if (!context.offline) {
+    throw new Error('AIRTABLE_SESSION_REQUIRED')
+  } else {
+    throw new Error('AIRTABLE_HISTORY_IMAGE_MISSING')
+  }
+  history.redo = history.redo.slice(0, -1)
+  history.undo = [...history.undo, entry].slice(-50)
+  writeHistory(baseId, history)
+  publishHistoryState(baseId)
+}

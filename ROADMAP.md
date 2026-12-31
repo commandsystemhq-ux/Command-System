@@ -1,5 +1,13 @@
 # P0-P6 Roadmap
 
+## Completed approved scope — Batch 1 (Phases 1-3)
+- [x] Phase 1: relational workspace data model, authenticated Hono/RPC API, client store, fractional ordering, and immutable operation log.
+- [x] Phase 2: clean-empty customer grid, field registry, basic fields, anchored field creation, and accessible shell.
+- [x] Phase 3: persisted per-view filters, sorting, grouping, coloring, hidden/reordered fields, and operation-backed undo/redo.
+- Preserve existing Hono + Supabase PostgreSQL stack, all P0-P4 backend/security behavior, and existing tests.
+- Offline/PGlite and Chromium acceptance gates pass; live Supabase verification remains pending until migrations 0011 and 0012 are applied to the project.
+- Batch 2+ remains gated on explicit approval.
+
 ## P0 Foundation — COMPLETE
 - [x] React/TypeScript/Vite/Tailwind RTL shell
 - [x] Multi-tenant schema and 100% RLS

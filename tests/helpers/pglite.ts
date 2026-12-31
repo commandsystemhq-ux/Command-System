@@ -39,6 +39,7 @@ export async function createP0Database(options: { includeSecurityDefinerLockdown
     '202612270009_p4_power_and_commerce.sql',
     '202612270010_p4b_broadcast_ab_watchdog.sql',
     ...(options.includeSecurityDefinerLockdown === false ? [] : ['202612300011_lockdown_security_definer_rpcs.sql']),
+    '202612310012_airtable_core_engine.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -61,7 +62,8 @@ export async function createP0Database(options: { includeSecurityDefinerLockdown
       sla_timers, roi_metrics_daily, executive_brief_configs, executive_brief_logs,
       branches, currency_rates, tax_profiles, integration_connections, workflow_graphs,
       webhook_drift_incidents, commerce_documents, payment_links, payment_webhook_events,
-      broadcast_campaigns, broadcast_recipients, ab_experiments, ab_assignments
+      broadcast_campaigns, broadcast_recipients, ab_experiments, ab_assignments,
+      at_workspaces, at_bases, at_tables, at_fields, at_records, at_views, at_operations
     to anon, authenticated;
   `)
   return db

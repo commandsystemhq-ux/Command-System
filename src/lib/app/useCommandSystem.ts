@@ -19,19 +19,6 @@ export const previewMode = !import.meta.env.VITE_SUPABASE_URL
 
 export type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
-export const seedRecords: CRMRecord[] = [
-  { id: 'record-1', title: 'استفسار عن المنتج', contactName: 'ريم العتيبي', phone: '+966 55 210 3010', stage: 'qualified', channel: 'whatsapp', value: 'ر.س 420', scheduledAt: new Date().toISOString() },
-  { id: 'record-2', title: 'متابعة طلب دورة', contactName: 'خالد منصور', phone: '+966 54 733 4210', stage: 'new', channel: 'instagram', value: 'ر.س 890' },
-  { id: 'record-3', title: 'حجز استشارة', contactName: 'نورة سالم', phone: '+966 50 612 8472', stage: 'booked', channel: 'web', value: 'ر.س 250', scheduledAt: new Date(Date.now() + 86400000).toISOString() },
-  { id: 'record-4', title: 'تجديد اشتراك', contactName: 'عمر فهد', phone: '+966 56 220 1190', stage: 'won', channel: 'manual', value: 'ر.س 1,200' },
-]
-
-export const seedEvents: TimelineEvent[] = [
-  { id: 'event-1', recordId: 'record-1', actor: 'customer', type: 'رسالة واردة', content: 'هل المنتج متوفر؟', channel: 'whatsapp', time: '10:24' },
-  { id: 'event-2', recordId: 'record-1', actor: 'agent', type: 'رسالة صادرة', content: 'نعم، متوفر ويسعدنا خدمتك.', channel: 'whatsapp', time: '10:25' },
-  { id: 'event-3', recordId: 'record-3', actor: 'system', type: 'حجز', content: 'تم تسجيل استشارة مبدئية.', channel: 'web', time: 'أمس' },
-]
-
 export const initialSteps: SandboxStep[] = [
   { title: 'فحص مخطط البيانات', detail: 'التحقق من الكيانات والحقول', state: 'pending' },
   { title: 'فحص حواجز السياسات', detail: 'الخصم والاسترجاع والوعود', state: 'pending' },
@@ -64,8 +51,8 @@ function readStored(): StoredSystem | null {
     return {
       blueprint: blueprint.data,
       facts: parsed.facts ?? {},
-      records: parsed.records,
-      events: parsed.events,
+      records: parsed.records.filter((record) => !['record-1', 'record-2', 'record-3', 'record-4'].includes(record.id)),
+      events: parsed.events.filter((event) => !['event-1', 'event-2', 'event-3'].includes(event.id)),
       knowledge: Array.isArray(parsed.knowledge) ? parsed.knowledge : [],
     }
   } catch {
@@ -84,14 +71,14 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
   const [history, setHistory] = useState<SystemBlueprint[]>([])
   const [knowledge, setKnowledge] = useState<KnowledgeNote[]>(() => stored?.knowledge ?? [])
 
-  const [records, setRecords] = useState<CRMRecord[]>(() => stored?.records ?? (previewMode ? seedRecords : []))
+  const [records, setRecords] = useState<CRMRecord[]>(() => stored?.records ?? [])
   const [crmNotice, setCrmNotice] = useState('')
-  const [events, setEvents] = useState<TimelineEvent[]>(() => stored?.events ?? seedEvents)
+  const [events, setEvents] = useState<TimelineEvent[]>(() => stored?.events ?? [])
   const [activeRecord, setActiveRecord] = useState<CRMRecord | null>(null)
   const [addingRecord, setAddingRecord] = useState(false)
   const [blueprint, setBlueprint] = useState<SystemBlueprint>(() => stored?.blueprint ?? createDeterministicBlueprint({
-    businessName: 'متجر Command التجريبي',
-    industry: 'متجر إلكتروني',
+    businessName: 'مساحة العمل',
+    industry: 'عام',
   }))
   const [businessFacts, setBusinessFacts] = useState<Partial<BusinessFacts>>(() => stored?.facts ?? {})
   const [brainNotice, setBrainNotice] = useState('')

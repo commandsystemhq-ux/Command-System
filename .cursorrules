@@ -1,9 +1,9 @@
-- Active priority: P4 IN PROGRESS (P4-A only).
+- Active priority: Batch 1 (Phases 1–3 from `docs/AIRTABLE_SPEC.md`) COMPLETE. Preserve existing P0–P4 backend/security behavior and tests; do not begin Batch 2+ without approval.
 - Use strict TypeScript.
 - Use 100% RLS; force RLS on every tenant table.
 - Mutate tenant data only through security-definer RPCs with SET search_path = public.
 - Put no secrets in the client or logs.
 - Add PGlite allow/deny coverage for every migration.
 - Never use n8n.
-- Defer P4-B UI, broadcast execution, A/B testing UI, and chat/canvas synchronization, along with all P5+ scope.
+- Keep P0–P4 backend/security behavior intact. Do not expand into Batch 2+ scope without approval.
 - Do not implement work beyond the current Priority.

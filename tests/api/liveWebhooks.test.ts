@@ -82,6 +82,7 @@ function createServices(overrides: Partial<ApiServices> = {}): ApiServices {
       openGraphDescription: 'Fresh items',
       text: 'Menu\nCoffee - 18 SAR\nWorking hours: 9 AM - 5 PM',
     }),
+    airtableRpc: async () => ({}),
     ...overrides,
   }
 }

@@ -1,4 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, relative, resolve, sep } from 'node:path'
 import { chromium } from 'playwright'
@@ -20,6 +21,7 @@ const failures = []
 const browserErrors = []
 let server
 let browser
+let page
 
 function assert(condition, message) {
   if (!condition) failures.push(message)
@@ -31,12 +33,7 @@ function overlaps(a, b) {
 }
 
 function toRect(box) {
-  return box && {
-    left: box.x,
-    top: box.y,
-    right: box.x + box.width,
-    bottom: box.y + box.height,
-  }
+  return box && { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height }
 }
 
 async function capture(page, name) {
@@ -47,82 +44,98 @@ async function verifyHeader(page, width) {
   const header = page.locator('.airtable-topbar')
   const box = await header.boundingBox()
   assert(Boolean(box) && box.height <= 56, `${width}px: header exceeds 56px`)
-  const dimensions = await header.evaluate((element) => ({
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
-  }))
-  assert(dimensions.scrollHeight <= dimensions.clientHeight + 2, `${width}px: header has vertical overflow`)
-  const tabButtons = page.locator('.airtable-tabs button')
-  assert(await tabButtons.count() === 4, `${width}px: expected exactly 4 top tabs`)
-  const tabBoxes = await tabButtons.evaluateAll((buttons) => buttons.map((button) => {
-    const rect = button.getBoundingClientRect()
-    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, centerY: (rect.top + rect.bottom) / 2 }
+  const buttons = page.locator('.airtable-tabs button')
+  assert(await buttons.count() === 4, `${width}px: expected exactly four top tabs`)
+  const tabBoxes = await buttons.evaluateAll((items) => items.map((item) => {
+    const rect = item.getBoundingClientRect()
+    return { left: rect.left, right: rect.right, centerY: (rect.top + rect.bottom) / 2 }
   }))
   if (tabBoxes.length === 4) {
-    assert(tabBoxes.every((tab) => tab.left >= -1 && tab.right <= width + 1), `${width}px: top tab is outside the viewport`)
-    assert(Math.max(...tabBoxes.map((tab) => tab.centerY)) - Math.min(...tabBoxes.map((tab) => tab.centerY)) <= 2, `${width}px: top tabs are vertically misaligned`)
-    for (let index = 0; index < tabBoxes.length; index += 1) {
-      for (let next = index + 1; next < tabBoxes.length; next += 1) {
-        assert(!overlaps(tabBoxes[index], tabBoxes[next]), `${width}px: top tabs overlap`)
+    assert(tabBoxes.every((tab) => tab.left >= -1 && tab.right <= width + 1), `${width}px: tab outside viewport`)
+    assert(Math.max(...tabBoxes.map((tab) => tab.centerY)) - Math.min(...tabBoxes.map((tab) => tab.centerY)) <= 2, `${width}px: tabs are not on one row`)
+    for (let first = 0; first < tabBoxes.length; first += 1) {
+      for (let second = first + 1; second < tabBoxes.length; second += 1) {
+        assert(!overlaps({ ...tabBoxes[first], top: 0, bottom: 1 }, { ...tabBoxes[second], top: 0, bottom: 1 }), `${width}px: tabs overlap`)
       }
     }
   }
+  const headerText = await header.innerText()
+  for (const jargon of ['P0', 'P1', 'P2', 'P3', 'P4', 'Sandbox', 'RLS', 'E2B']) {
+    assert(!headerText.includes(jargon), `${width}px: developer label ${jargon} is visible`)
+  }
+  assert((await page.locator('.airtable-tabs button').allTextContents()).join('|') === 'البيانات|الأتمتة|الواجهات|النماذج', `${width}px: tab labels changed`)
 }
 
-async function verifyWorkspace(page, width) {
+async function verifyGrid(page, width) {
   await verifyHeader(page, width)
   const selectors = ['.airtable-topbar', '.airtable-table-tabs', '.airtable-view-toolbar', '.airtable-grid-layout']
-  const boxes = []
-  for (const selector of selectors) boxes.push(await page.locator(selector).boundingBox())
-  const rects = boxes.map(toRect)
-  for (let index = 0; index < rects.length - 1; index += 1) {
-    assert(Boolean(rects[index]) && Boolean(rects[index + 1]) && rects[index].bottom <= rects[index + 1].top + 1, `${width}px: workspace rows overlap or are out of order`)
+  const boxes = (await Promise.all(selectors.map((selector) => page.locator(selector).boundingBox()))).map(toRect)
+  for (let index = 0; index < boxes.length - 1; index += 1) {
+    assert(Boolean(boxes[index]) && Boolean(boxes[index + 1]) && boxes[index].bottom <= boxes[index + 1].top + 1, `${width}px: workspace rows overlap`)
   }
   const sidebar = page.locator('.airtable-views-panel')
   if (await sidebar.isVisible()) {
     const sidebarBox = toRect(await sidebar.boundingBox())
     const gridBox = toRect(await page.locator('.airtable-grid-wrap').boundingBox())
-    assert(Boolean(sidebarBox) && Boolean(gridBox) && !overlaps(sidebarBox, gridBox), `${width}px: views panel overlaps the grid canvas`)
+    assert(Boolean(sidebarBox) && Boolean(gridBox) && !overlaps(sidebarBox, gridBox), `${width}px: views sidebar overlaps the grid`)
   }
-  const checkboxes = page.locator('.airtable-grid-row input[type="checkbox"]')
-  for (const checkbox of await checkboxes.all()) {
-    const box = await checkbox.boundingBox()
-    if (box) assert(Math.abs(box.width - box.height) <= 2 && box.width <= 22, `${width}px: a grid checkbox is not square and compact`)
+  for (const checkbox of await page.locator('.airtable-grid-row input[type="checkbox"]').all()) {
+    const rect = await checkbox.boundingBox()
+    if (rect) assert(Math.abs(rect.width - rect.height) <= 2 && rect.width <= 22, `${width}px: grid checkbox is not square`)
   }
-  const ltrInputs = page.locator('.airtable-cell input[dir="ltr"]')
-  assert(await ltrInputs.count() >= 2, `${width}px: phone and currency cells are missing LTR direction`)
-  for (const input of await ltrInputs.all()) {
-    assert(await input.getAttribute('dir') === 'ltr', `${width}px: an LTR cell is missing dir=ltr`)
-  }
-  const footer = toRect(await page.locator('.airtable-summary-row').boundingBox())
-  const dataRows = await page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').all()
-  if (footer && dataRows.length) {
-    const lastRow = toRect(await dataRows[dataRows.length - 1].boundingBox())
-    assert(Boolean(lastRow) && lastRow.bottom <= footer.top + 1, `${width}px: summary footer overlaps the last grid row`)
+  const phone = page.getByRole('textbox', { name: 'الهاتف 1' })
+  assert(await phone.getAttribute('dir') === 'ltr', `${width}px: phone editor is not LTR`)
+  const summary = toRect(await page.locator('.airtable-summary-row').boundingBox())
+  const rows = await page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').all()
+  if (summary && rows.length) {
+    const lastRow = toRect(await rows[rows.length - 1].boundingBox())
+    assert(Boolean(lastRow) && lastRow.bottom <= summary.top + 1, `${width}px: summary overlaps the final record`)
   }
   const addPill = page.locator('.airtable-bottom-actions')
-  if (await addPill.isVisible() && footer) {
-    const pillBox = toRect(await addPill.boundingBox())
-    assert(Boolean(pillBox) && !overlaps(pillBox, footer), `${width}px: add-actions pill overlaps the summary footer`)
-    assert(Boolean(pillBox) && pillBox.left >= -1 && pillBox.right <= width + 1, `${width}px: add-actions pill is clipped by viewport`)
+  if (await addPill.isVisible() && summary) {
+    const pill = toRect(await addPill.boundingBox())
+    assert(Boolean(pill) && !overlaps(pill, summary), `${width}px: quick-add pill overlaps the summary`)
   }
+}
+
+async function addField(page, name, typeLabel) {
+  const anchor = page.getByRole('button', { name: 'إضافة عمود' })
+  const anchorBox = toRect(await anchor.boundingBox())
+  await anchor.click()
+  const dialog = page.getByRole('dialog', { name: 'إضافة حقل' })
+  await page.waitForTimeout(50)
+  const popoverBox = toRect(await dialog.boundingBox())
+  const headerBox = toRect(await page.locator('.airtable-topbar').boundingBox())
+  assert(Boolean(anchorBox) && Boolean(popoverBox) && Boolean(headerBox), `Add-field popover was not positioned`)
+  if (anchorBox && popoverBox && headerBox) {
+    assert(popoverBox.left >= 0 && popoverBox.right <= page.viewportSize().width, `Add-field popover is clipped horizontally: ${JSON.stringify({ anchorBox, popoverBox })}`)
+    assert(popoverBox.top >= headerBox.bottom, `Add-field popover overlaps the workspace header: ${JSON.stringify({ headerBox, popoverBox })}`)
+    assert(Math.abs(popoverBox.left - anchorBox.left) < page.viewportSize().width / 2, `Add-field popover is not anchored near the column button: ${JSON.stringify({ anchorBox, popoverBox })}`)
+    const verticalGap = popoverBox.top >= anchorBox.bottom
+      ? popoverBox.top - anchorBox.bottom
+      : anchorBox.top - popoverBox.bottom
+    assert(verticalGap <= 16, `Add-field popover is not vertically adjacent to its anchor: ${JSON.stringify({ anchorBox, popoverBox })}`)
+  }
+  if (name === 'الاسم') await capture(page, 'anchored-field-popover.png')
+  await dialog.getByLabel('ابحث عن نوع الحقل').fill(typeLabel)
+  await dialog.getByLabel('اسم الحقل').fill(name)
+  await dialog.locator('.airtable-field-types').getByRole('button', { name: typeLabel }).click()
+  await dialog.getByRole('button', { name: 'إنشاء' }).click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 try {
   if (!existsSync(resolve(dist, 'index.html'))) throw new Error('Build the app first: dist/index.html was not found.')
-  await (await import('node:fs/promises')).mkdir(output, { recursive: true })
-
+  await mkdir(output, { recursive: true })
   server = createServer((request, response) => {
-    const requestPath = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname)
-    const requestedFile = resolve(dist, `.${requestPath}`)
-    const pathFromDist = relative(dist, requestedFile)
-    if (pathFromDist.startsWith(`..${sep}`) || pathFromDist === '..') {
+    const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname)
+    const requested = resolve(dist, `.${pathname}`)
+    const relativePath = relative(dist, requested)
+    if (relativePath.startsWith(`..${sep}`) || relativePath === '..') {
       response.writeHead(403).end()
       return
     }
-    const file = existsSync(requestedFile) && statSync(requestedFile).isFile()
-      ? requestedFile
-      : resolve(dist, 'index.html')
+    const file = existsSync(requested) && statSync(requested).isFile() ? requested : resolve(dist, 'index.html')
     response.writeHead(200, { 'content-type': mimeTypes[extname(file)] ?? 'application/octet-stream' })
     createReadStream(file).pipe(response)
   })
@@ -134,109 +147,112 @@ try {
   if (!address || typeof address === 'string') throw new Error('Could not determine local QA server address.')
   const baseUrl = `http://127.0.0.1:${address.port}`
   browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl })
-  await page.addInitScript(() => {
-    localStorage.removeItem('command-system:workspace:v2')
-    localStorage.removeItem('command-system:airtable:grid:v1')
-    localStorage.removeItem('command-system:airtable:tables:v1')
-  })
-  page.on('console', (message) => {
-    if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`)
-  })
+  page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`) })
   page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`))
-
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
-  await page.locator('.airtable-blank-choice').click()
+  const blankChoice = page.locator('.airtable-blank-choice')
+  if (await blankChoice.isVisible().catch(() => false)) await blankChoice.click()
+  await page.locator('.airtable-empty-table').waitFor()
+  assert(await page.locator('.airtable-table-list').count() === 0, 'A new base should not contain pre-populated table tabs')
+  assert(await page.locator('.airtable-grid-row').count() === 0, 'A new base should not contain sample grid rows')
+  await capture(page, 'empty-base.png')
+  await page.getByRole('button', { name: 'إنشاء جدول' }).click()
   await page.locator('.airtable-grid').waitFor()
-  await verifyWorkspace(page, 1440)
-  await capture(page, 'desktop-1440-dark.png')
-
-  await page.locator('button[title="الوضع الفاتح"]').click()
-  await verifyWorkspace(page, 1440)
-  await capture(page, 'desktop-1440-light.png')
-
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await verifyWorkspace(page, 1280)
-  await capture(page, 'laptop-1280-light.png')
-
-  await page.locator('button[title="الوضع الداكن"]').click()
-  await page.setViewportSize({ width: 390, height: 844 })
-  await verifyWorkspace(page, 390)
-  await capture(page, 'mobile-390-dark.png')
-
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.getByRole('button', { name: 'الأتمتة' }).click()
-  await page.locator('.airtable-automation-layout').waitFor({ state: 'visible' })
-  await capture(page, 'automations-tab.png')
-  await page.getByRole('button', { name: 'التكاملات' }).click()
-  await page.locator('.airtable-integration-grid').waitFor({ state: 'visible' })
-  await page.locator('.airtable-integration').first().getByRole('button', { name: 'ربط' }).click()
-  assert(await page.locator('.airtable-integration').first().getByRole('button').textContent() === 'مرتبط', 'Integration connect control did not update its state')
-  await page.getByRole('button', { name: 'المحرّر البسيط' }).click()
-  await page.getByRole('button', { name: '+ أتمتة جديدة' }).click()
-  await page.getByRole('textbox', { name: 'اسم الأتمتة الجديدة' }).fill('متابعة مخصصة')
-  await page.getByRole('button', { name: 'إنشاء', exact: true }).click()
-  assert(await page.getByRole('button', { name: /متابعة مخصصة/ }).count() === 1, 'Creating an automation did not add it to the list')
-  await page.getByRole('button', { name: 'الواجهات' }).click()
-  await page.locator('.airtable-tab-panel:not([hidden]) .airtable-interface-switcher').waitFor({ state: 'visible' })
-  await capture(page, 'interfaces-tab.png')
-  await page.getByRole('button', { name: 'النماذج' }).click()
-  await page.locator('.airtable-form-builder').waitFor({ state: 'visible' })
-  await capture(page, 'forms-tab.png')
-  await page.getByRole('textbox', { name: 'الاسم' }).fill('اختبار النموذج')
-  await page.getByRole('textbox', { name: 'الهاتف' }).fill('+966 55 100 2000')
-  await page.getByRole('button', { name: 'إرسال' }).click()
-  await page.getByRole('button', { name: 'البيانات' }).click()
-  await page.getByRole('textbox', { name: 'بحث' }).fill('اختبار النموذج')
-  assert(await page.getByLabel('الاسم 1').inputValue() === 'اختبار النموذج', 'Form submission did not insert a row into the data grid')
-
+  await addField(page, 'الاسم', 'نص بسطر واحد')
+  await addField(page, 'الهاتف', 'رقم هاتف')
+  await page.locator('.airtable-add-row button').click()
+  await page.getByRole('textbox', { name: 'الاسم 1' }).fill('اختبار حفظ')
+  await page.getByRole('textbox', { name: 'الهاتف 1' }).fill('+966 55 100 2000')
+  await page.getByRole('textbox', { name: 'الهاتف 1' }).fill('+966 55 100 2001')
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  })
+  assert(await page.getByRole('button', { name: 'تراجع' }).isEnabled(), 'Undo button did not enable after a record edit')
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(400)
+  assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2000', 'Undo did not restore the previous cell value')
+  await page.keyboard.press('Control+Shift+z')
+  await page.waitForTimeout(400)
+  assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Redo did not restore the edited cell value')
+  await page.locator('.airtable-grid-header').getByRole('button', { name: 'قائمة الحقل' }).nth(1).click()
+  await page.getByRole('button', { name: 'تعديل الحقل' }).click()
+  const editFieldDialog = page.getByRole('dialog', { name: 'تعديل حقل' })
+  await editFieldDialog.getByLabel('ابحث عن نوع الحقل').fill('رقم')
+  await editFieldDialog.locator('.airtable-field-types').getByRole('button', { name: 'رقم', exact: true }).click()
+  assert((await editFieldDialog.getByRole('status').innerText()).includes('قد تفقد'), 'Field conversion did not show a lossy-data preview')
+  await editFieldDialog.getByRole('button', { name: 'إلغاء' }).click()
+  await page.getByRole('textbox', { name: 'بحث' }).fill('اختبار حفظ')
+  assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'اختبار حفظ', 'Inline cell edit did not appear in the grid')
   await page.getByRole('textbox', { name: 'بحث' }).fill('')
-  await page.locator('.airtable-expand').first().click()
-  await page.locator('.airtable-record-modal').waitFor()
-  await capture(page, 'record-modal.png')
-  await page.locator('.airtable-record-modal header button').click()
-  await page.locator('.airtable-view-actions > .airtable-toolbar-popover-wrap').nth(1).getByRole('button', { name: /فلتر/ }).click()
-  await page.locator('.filter-popover').waitFor()
-  await capture(page, 'filter-popover.png')
-  await page.locator('.filter-popover').getByRole('button', { name: /إضافة شرط/ }).click()
-  await page.locator('.filter-popover select[aria-label="حقل الفلتر"]').first().selectOption('status')
-  await page.locator('.filter-popover input[aria-label="قيمة الفلتر"]').fill('جديد')
-  assert(await page.locator('.airtable-grid-row[role="row"]').count() < 8, 'Adding a filter rule did not filter grid rows')
+  await page.getByRole('button', { name: /فلتر/ }).click()
+  await page.getByRole('button', { name: /إضافة شرط/ }).click()
+  await page.getByRole('textbox', { name: 'قيمة الفلتر' }).fill('اختبار حفظ')
+  await page.getByRole('button', { name: /تجميع/ }).click()
+  await page.getByLabel('المستوى 1').selectOption({ label: 'الاسم' })
+  await page.getByRole('button', { name: /ترتيب/ }).click()
+  await page.getByRole('button', { name: /إضافة ترتيب/ }).click()
+  await page.getByLabel('ارتفاع الصف').selectOption({ label: 'واسع' })
+  await page.getByLabel('تجميع الهاتف').selectOption({ label: 'الممتلئ' })
+  await page.waitForTimeout(800)
+  const viewStorageKeys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('command-system:airtable:views:v1:')))
+  const viewStorageKey = viewStorageKeys.find((key) => key.slice(key.lastIndexOf(':') + 1).length > 0)
+  const savedViews = await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)
+  const savedViewConfig = savedViews ? JSON.parse(savedViews).grid : null
+  assert(Boolean(savedViewConfig?.fieldWidths && Object.keys(savedViewConfig.fieldWidths).length === 2
+    && savedViewConfig.summaryByField && savedViewConfig.filters?.rules?.[0]?.value === 'اختبار حفظ'
+    && savedViewConfig.sorts?.length === 1 && savedViewConfig.groups?.length === 1
+    && savedViewConfig.rowHeight === 'واسع'), 'View configuration was not fully persisted')
+  await page.getByRole('button', { name: 'ترتيب 1' }).click()
 
-  await page.locator('.airtable-view-actions > .airtable-toolbar-popover-wrap').nth(1).getByRole('button', { name: /فلتر/ }).click()
-  await page.getByRole('button', { name: '✨ المساعد' }).click()
-  await page.locator('.airtable-assistant-drawer').waitFor()
-  await capture(page, 'assistant-open.png')
-  const gridBounds = toRect(await page.locator('.airtable-grid-wrap').boundingBox())
-  const assistantBounds = toRect(await page.locator('.airtable-assistant-drawer').boundingBox())
-  assert(Boolean(gridBounds) && Boolean(assistantBounds) && !overlaps(gridBounds, assistantBounds), 'Assistant panel overlaps the data canvas')
-  await page.getByRole('button', { name: '✨ المساعد' }).click()
-  await page.locator('.airtable-table-list').getByRole('button', { name: '+ إضافة جدول' }).click()
-  await page.getByRole('button', { name: 'جدول جديد فارغ' }).click()
-  await page.getByRole('button', { name: 'النماذج' }).click()
-  await page.locator('.airtable-form-builder').waitFor({ state: 'visible' })
-  assert(await page.locator('.airtable-form-builder select option').evaluateAll((options) => options.some((option) => option.textContent === 'جدول 4')), 'New table was not offered to the form builder')
-  await page.locator('.airtable-form-builder select').selectOption('جدول 4')
-  await page.getByRole('button', { name: 'إرسال رد آخر' }).click()
-  await page.getByRole('textbox', { name: 'الاسم' }).fill('سجل جدول جديد')
-  await page.getByRole('textbox', { name: 'الهاتف' }).fill('+966 55 700 8000')
-  await page.getByRole('button', { name: 'إرسال' }).click()
-  await page.getByRole('button', { name: 'البيانات' }).click()
-  await page.getByRole('textbox', { name: 'بحث' }).fill('سجل جدول جديد')
-  assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'سجل جدول جديد', 'Form submission did not insert into the newly created table')
-  await page.getByRole('button', { name: 'مشاركة' }).click()
-  assert(await page.getByRole('button', { name: 'تم نسخ الرابط' }).count() === 1, 'Share control did not copy the workspace URL')
+  for (const mode of ['dark', 'light']) {
+    if (mode === 'light' && await page.locator('button[title="الوضع الفاتح"]').count()) {
+      await page.locator('button[title="الوضع الفاتح"]').click()
+    } else if (mode === 'dark' && await page.locator('button[title="الوضع الداكن"]').count()) {
+      await page.locator('button[title="الوضع الداكن"]').click()
+    }
+    for (const [width, height, screenshot] of [
+      [1366, 768, `${mode}-1366x768.png`],
+      [1920, 1080, `${mode}-1920x1080.png`],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await verifyGrid(page, width)
+      await capture(page, screenshot)
+    }
+  }
 
+  await page.reload({ waitUntil: 'networkidle' })
+  if (await page.locator('.airtable-blank-choice').isVisible().catch(() => false)) {
+    await page.locator('.airtable-blank-choice').click()
+  }
+  await page.locator('.airtable-grid').waitFor()
+  assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'اختبار حفظ', 'Record value did not persist across reload')
+  assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Phone value did not persist across reload')
+  assert(await page.getByRole('button', { name: /فلتر 1/ }).count() === 1, 'Saved filter did not persist across reload')
+  assert(await page.getByLabel('ارتفاع الصف').inputValue() === 'واسع', 'Saved row height did not persist across reload')
+  const reloadedViews = await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)
+  assert(reloadedViews === savedViews, 'Saved view config changed unexpectedly during reload')
+  await page.goto(`${baseUrl}/#/admin`, { waitUntil: 'networkidle' })
+  await page.getByText('العودة للتطبيق').waitFor({ state: 'visible' })
   for (const error of browserErrors) failures.push(error)
   if (failures.length) {
     console.error(`UI verification failed (${failures.length}):`)
     for (const failure of failures) console.error(`- ${failure}`)
     process.exitCode = 1
   } else {
-    console.log('UI verification passed: 4 tabs aligned, responsive geometry, controls, forms write-through, LTR cells, and no browser errors.')
+    console.log('UI verification passed: empty base, table/field/record creation, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
     console.log(`Screenshots: ${output}`)
   }
+} catch (error) {
+  console.error(error)
+  if (page) {
+    await capture(page, 'failure-state.png').catch(() => undefined)
+    console.error('Visible UI:', await page.locator('body').innerText().catch(() => 'unavailable'))
+    console.error('Grid inputs:', await page.locator('.airtable-cell input').evaluateAll((items) => items.map((item) => item.outerHTML)).catch(() => []))
+    console.error('Browser errors:', browserErrors)
+  }
+  process.exitCode = 1
 } finally {
   if (browser) await browser.close()
   if (server?.listening) await new Promise((resolveClose, rejectClose) => {

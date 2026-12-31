@@ -12,6 +12,12 @@ import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
 import type { FetchedOnboardingPage } from '../onboarding/urlFetcher'
 import { commerceDocumentSchema, customTestSchema } from './p4Handlers'
 import { isTriggerProvider, type TriggerWebhookResult } from './triggerWebhooks'
+import {
+  airtableRpcArguments,
+  airtableRpcRequestSchema,
+  airtableSnapshotRequestSchema,
+  type AirtableRpcOperation,
+} from '../../lib/airtable/schemas'
 
 export { ApiError } from './errors'
 
@@ -166,6 +172,12 @@ export interface ApiServices {
     url: string,
     sourceType: 'website_url' | 'instagram_url',
   ): Promise<FetchedOnboardingPage>
+  airtableRpc(input: {
+    accessToken: string
+    organizationId: string
+    operation: AirtableRpcOperation | 'get_at_workspace_snapshot'
+    args: Record<string, unknown>
+  }): Promise<unknown>
 }
 
 interface RateLimitEntry {
@@ -372,6 +384,39 @@ export function createApiApp(
     status: 'ok',
     readiness: services.readiness(),
   }))
+
+  app.post('/api/airtable/snapshot', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, airtableSnapshotRequestSchema)
+    await requireMembership(authorized.userId, body.organizationId, services)
+    const snapshot = await services.airtableRpc({
+      accessToken,
+      organizationId: body.organizationId,
+      operation: 'get_at_workspace_snapshot',
+      args: {},
+    })
+    return context.json(snapshot)
+  })
+
+  app.post('/api/airtable/rpc', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, airtableRpcRequestSchema)
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    const args = airtableRpcArguments[body.operation].safeParse(body.args)
+    if (!args.success) throw new ApiError(400, 'INVALID_REQUEST')
+    const result = await services.airtableRpc({
+      accessToken,
+      organizationId: body.organizationId,
+      operation: body.operation,
+      args: args.data,
+    })
+    return context.json({ result })
+  })
 
   app.post('/api/onboarding/ingest-url', async (context) => {
     const authorized = await authorizeOrganization(context.req.raw, services)

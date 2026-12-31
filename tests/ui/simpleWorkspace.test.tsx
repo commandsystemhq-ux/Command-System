@@ -56,18 +56,20 @@ describe('customer shell at /', () => {
     expect(html).toContain('الأتمتة')
     expect(html).toContain('الواجهات')
     expect(html).toContain('النماذج')
-    expect(html).toContain('✨ المساعد')
-    expect(html).toContain('إخفاء حقول')
-    expect(html).toContain('إضافة صف')
+    expect(html).toContain('aria-label="المساعد"')
+    expect(html).toContain('ابدأ بجدول فارغ')
+    expect(html).not.toContain('إضافة صف')
     expect(html).toContain('aria-current="page"')
     expect(html).not.toContain('class="sidebar"')
     expectNoJargon(html)
   })
 
-  it('shows table tabs and the compact view actions', async () => {
+  it('starts with an empty base and does not render sample tables or records', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    for (const label of ['العملاء', 'الحجوزات', 'الطلبات', '+ إضافة جدول']) expect(html).toContain(label)
-    for (const action of ['فلتر', 'تجميع', 'ترتيب', 'تلوين', 'بحث']) expect(html).toContain(action)
+    expect(html).toContain('أنشئ جدولك الأول')
+    expect(html).toContain('إنشاء جدول')
+    expect(html).not.toContain('airtable-table-list')
+    expect(html).not.toContain('airtable-grid-row')
   })
 
   it('building phase shows only the calm progress line, never the workspace', () => {
