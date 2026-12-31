@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-export async function createP0Database() {
+export async function createP0Database(options: { includeSecurityDefinerLockdown?: boolean } = {}) {
   const db = new PGlite()
   await db.exec(`
     create role anon nologin;
@@ -38,6 +38,7 @@ export async function createP0Database() {
     '202612270008_p3b_gates_and_merge.sql',
     '202612270009_p4_power_and_commerce.sql',
     '202612270010_p4b_broadcast_ab_watchdog.sql',
+    ...(options.includeSecurityDefinerLockdown === false ? [] : ['202612300011_lockdown_security_definer_rpcs.sql']),
   ]
   for (const migration of migrations) {
     const sql = await readFile(
