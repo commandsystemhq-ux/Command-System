@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server'
 import { createApiApp } from './app'
 
-const port = Number(process.env.API_PORT ?? '3000')
+const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3000)
 if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   throw new Error('INVALID_API_PORT')
 }

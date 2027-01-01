@@ -13,9 +13,8 @@ COPY --from=build --chown=node:node package.json package-lock.json ./
 COPY --from=build --chown=node:node node_modules ./node_modules
 COPY --from=build --chown=node:node src ./src
 COPY --from=build --chown=node:node trigger ./trigger
-COPY --from=build --chown=node:node trigger.config.ts ./
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const port=Number(process.env.PORT ?? process.env.API_PORT ?? 3000); fetch('http://127.0.0.1:'+port+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["npm", "run", "start:api"]
