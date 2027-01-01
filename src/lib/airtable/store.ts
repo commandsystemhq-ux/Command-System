@@ -23,6 +23,7 @@ export type AirtableStoreContext = {
 }
 
 const OFFLINE_STORAGE_KEY = 'command-system:airtable:store:v1'
+const OFFLINE_INTERFACES_KEY = 'command-system:airtable:interfaces:v1'
 const HISTORY_STORAGE_PREFIX = 'command-system:airtable:history:v1:'
 const BATCHED_OPERATIONS = new Set<AirtableRpcOperation>([
   'create_at_table', 'update_at_table', 'create_at_field', 'update_at_field',
@@ -92,6 +93,43 @@ function readOfflineSnapshot(): AirtableSnapshot {
 
 function writeOfflineSnapshot(snapshot: AirtableSnapshot): void {
   window.localStorage.setItem(OFFLINE_STORAGE_KEY, JSON.stringify(snapshot))
+}
+
+const interfaceSchema = z.object({
+  id: z.string(),
+  organization_id: z.string(),
+  base_id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  layout: z.enum(['list','gallery','kanban','calendar','timeline','record_review','dashboard','form','overview','blank']),
+  table_id: z.string().nullable(),
+  config: z.record(z.string(), z.unknown()),
+  allowed_roles: z.array(z.enum(['owner','creator','editor','commenter','read_only'])),
+  status: z.enum(['draft','published']),
+  published_at: z.string().nullable(),
+  created_by: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+
+export type AirtableInterface = z.infer<typeof interfaceSchema>
+
+function readOfflineInterfaces(): AirtableInterface[] {
+  const raw = window.localStorage.getItem(OFFLINE_INTERFACES_KEY)
+  if (!raw) return []
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(raw) as unknown
+  } catch {
+    throw new Error('AIRTABLE_LOCAL_INTERFACES_INVALID')
+  }
+  const parsed = interfaceSchema.array().safeParse(decoded)
+  if (!parsed.success) throw new Error('AIRTABLE_LOCAL_INTERFACES_INVALID')
+  return parsed.data
+}
+
+function writeOfflineInterfaces(interfaces: AirtableInterface[]): void {
+  window.localStorage.setItem(OFFLINE_INTERFACES_KEY, JSON.stringify(interfaces))
 }
 
 function requiredString(args: Record<string, unknown>, key: string): string {
@@ -367,6 +405,67 @@ function applyOfflineOperation(
       case 'update_at_automation': {
         return id()
       }
+      case 'create_at_interface': {
+        const row: AirtableInterface = {
+          id: id(),
+          organization_id: organizationId,
+          base_id: requiredString(args, 'p_base_id'),
+          name: requiredString(args, 'p_name'),
+          description: typeof args.p_description === 'string' ? args.p_description : null,
+          layout: args.p_layout as AirtableInterface['layout'],
+          table_id: typeof args.p_table_id === 'string' ? args.p_table_id : null,
+          config: isRecord(args.p_config) ? args.p_config : {},
+          allowed_roles: Array.isArray(args.p_allowed_roles) ? args.p_allowed_roles as AirtableInterface['allowed_roles'] : ['owner','creator','editor','commenter','read_only'],
+          status: 'draft',
+          published_at: null,
+          created_by: null,
+          created_at: now,
+          updated_at: now,
+        }
+        writeOfflineInterfaces([...readOfflineInterfaces(), row])
+        return row.id
+      }
+      case 'update_at_interface': {
+        const interfaceId = requiredString(args, 'p_interface_id')
+        const rows = readOfflineInterfaces()
+        const row = rows.find((item) => item.id === interfaceId)
+        if (!row) throw new Error('INTERFACE_NOT_FOUND')
+        Object.assign(row, {
+          name: requiredString(args, 'p_name'),
+          description: typeof args.p_description === 'string' ? args.p_description : null,
+          layout: args.p_layout,
+          table_id: typeof args.p_table_id === 'string' ? args.p_table_id : null,
+          config: isRecord(args.p_config) ? args.p_config : {},
+          allowed_roles: args.p_allowed_roles,
+          updated_at: now,
+        })
+        writeOfflineInterfaces(rows)
+        return row.id
+      }
+      case 'publish_at_interface': {
+        const interfaceId = requiredString(args, 'p_interface_id')
+        const rows = readOfflineInterfaces()
+        const row = rows.find((item) => item.id === interfaceId)
+        if (!row) throw new Error('INTERFACE_NOT_FOUND')
+        row.status = args.p_publish === true ? 'published' : 'draft'
+        row.published_at = row.status === 'published' ? now : null
+        row.updated_at = now
+        writeOfflineInterfaces(rows)
+        return row.id
+      }
+      case 'list_at_interfaces':
+        return JSON.stringify(readOfflineInterfaces().filter((row) => row.base_id === args.p_base_id))
+      case 'list_at_api_tokens':
+      case 'list_at_webhooks':
+      case 'list_at_webhook_deliveries':
+        return JSON.stringify([])
+      case 'create_at_api_token':
+      case 'revoke_at_api_token':
+      case 'create_at_webhook':
+      case 'update_at_webhook_status':
+      case 'create_at_ai_agent_run':
+      case 'apply_at_omni_batch':
+        throw new Error('OFFLINE_API_CONFIGURATION_REQUIRED')
       case 'undo_at_operation_batch':
       case 'redo_at_operation_batch':
         throw new Error('OFFLINE_HISTORY_NOT_AVAILABLE')
@@ -387,6 +486,24 @@ export async function loadAirtableSnapshot(context: AirtableStoreContext): Promi
   }
   if (!context.offline) throw new Error('AIRTABLE_SESSION_REQUIRED')
   return readOfflineSnapshot()
+}
+
+export async function loadAirtableInterfaces(
+  context: AirtableStoreContext,
+  baseId: string,
+): Promise<AirtableInterface[]> {
+  if (context.organizationId && context.accessToken) {
+    const response = await callP2Api<{ result: unknown }>('/api/airtable/rpc', context.accessToken, {
+      organizationId: context.organizationId,
+      operation: 'list_at_interfaces',
+      args: { p_base_id: baseId },
+    })
+    const parsed = interfaceSchema.array().safeParse(response.result)
+    if (!parsed.success) throw new Error('AIRTABLE_INTERFACES_INVALID')
+    return parsed.data
+  }
+  if (!context.offline) throw new Error('AIRTABLE_SESSION_REQUIRED')
+  return readOfflineInterfaces().filter((row) => row.base_id === baseId)
 }
 
 export async function executeAirtableOperation(
@@ -441,6 +558,16 @@ export async function executeAirtableOperation(
 export function readAirtableHistoryState(baseId: string): { canUndo: boolean; canRedo: boolean } {
   const history = readHistory(baseId)
   return { canUndo: history.undo.length > 0, canRedo: history.redo.length > 0 }
+}
+
+export function rememberAirtableUndoBatch(baseId: string, batchId: string): void {
+  const history = readHistory(baseId)
+  if (history.undo.at(-1)?.batchId !== batchId) {
+    history.undo = [...history.undo, { batchId }].slice(-50)
+  }
+  history.redo = []
+  writeHistory(baseId, history)
+  publishHistoryState(baseId)
 }
 
 export async function undoAirtableOperation(context: AirtableStoreContext, baseId: string): Promise<void> {

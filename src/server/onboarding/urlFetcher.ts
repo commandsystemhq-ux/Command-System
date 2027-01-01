@@ -20,6 +20,11 @@ export interface FetchedOnboardingPage {
   text: string
 }
 
+export interface SafeWebhookResponse {
+  statusCode: number
+  redirected: boolean
+}
+
 function isPrivateIpv4(address: string): boolean {
   const octets = address.split('.').map(Number)
   if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
@@ -133,6 +138,7 @@ function readPage(url: URL, addresses: ResolvedAddress[]): Promise<{
       reject(new Error('URL_DNS_LOOKUP_FAILED'))
       return
     }
+
     let settled = false
     let timeout: ReturnType<typeof setTimeout>
     const clearTimeoutHandle = () => clearTimeout(timeout)
@@ -208,6 +214,58 @@ function readPage(url: URL, addresses: ResolvedAddress[]): Promise<{
       reject(error)
     })
     request.end()
+  })
+}
+
+export async function postSafeWebhook(
+  target: string,
+  body: string,
+  headers: Record<string, string>,
+): Promise<SafeWebhookResponse> {
+  const { url, addresses } = await validatePublicHttpUrl(target)
+  const selected = addresses[0]
+  if (!selected) throw new Error('URL_DNS_LOOKUP_FAILED')
+  const requester = url.protocol === 'https:' ? httpsRequest : httpRequest
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let timeout: ReturnType<typeof setTimeout>
+    const request = requester(url, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+        'user-agent': 'CommandSystem-Webhook/1.0',
+      },
+      lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
+    }, (response) => {
+      let responseBytes = 0
+      response.on('data', (chunk: Buffer | string) => {
+        responseBytes += Buffer.byteLength(chunk)
+        if (responseBytes > 16_384) response.destroy(new Error('WEBHOOK_RESPONSE_TOO_LARGE'))
+      })
+      response.on('end', () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeout)
+        const statusCode = response.statusCode ?? 0
+        resolve({ statusCode, redirected: statusCode >= 300 && statusCode < 400 })
+      })
+      response.on('error', (error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeout)
+        reject(error)
+      })
+    })
+    timeout = setTimeout(() => request.destroy(new Error('WEBHOOK_DELIVERY_TIMEOUT')), URL_FETCH_TIMEOUT_MS)
+    request.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      reject(error)
+    })
+    request.end(body)
   })
 }
 

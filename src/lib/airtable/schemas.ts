@@ -40,11 +40,56 @@ export const airtableRpcOperations = [
   'create_at_view_share',
   'create_at_automation',
   'update_at_automation',
+  'list_at_interfaces',
+  'create_at_interface',
+  'update_at_interface',
+  'publish_at_interface',
+  'create_at_api_token',
+  'revoke_at_api_token',
+  'list_at_api_tokens',
+  'create_at_webhook',
+  'update_at_webhook_status',
+  'list_at_webhooks',
+  'list_at_webhook_deliveries',
+  'create_at_ai_agent_run',
+  'apply_at_omni_batch',
 ] as const
 
 export type AirtableRpcOperation = typeof airtableRpcOperations[number]
 
 const fieldType = z.enum(AIRTABLE_FIELD_TYPES.map(({ id }) => id) as [string, ...string[]])
+export const omniOperationSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('table'),
+    name: z.string().trim().min(1).max(120),
+    fields: z.array(z.object({
+      name: z.string().trim().min(1).max(120),
+      fieldType,
+      options: jsonObject.optional(),
+    }).strict()).max(40).default([]),
+  }).strict(),
+  z.object({
+    type: z.literal('field'),
+    tableId: uuid,
+    name: z.string().trim().min(1).max(120),
+    fieldType,
+    options: jsonObject.optional(),
+  }).strict(),
+  z.object({
+    type: z.literal('view'),
+    tableId: uuid,
+    name: z.string().trim().min(1).max(120),
+    viewType: z.string().trim().min(1).max(40),
+    config: jsonObject.optional(),
+  }).strict(),
+  z.object({
+    type: z.literal('record'),
+    tableId: uuid,
+    cells: jsonObject,
+    explicitlyRequested: z.literal(true),
+  }).strict(),
+])
+export type OmniOperation = z.infer<typeof omniOperationSchema>
 
 export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record<string, unknown>>> = {
   create_at_workspace: z.object({ p_name: z.string().trim().min(1).max(120) }).strict(),
@@ -150,6 +195,49 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
     p_automation_id: uuid, p_name: z.string().trim().min(1).max(120),
     p_description: z.string().max(4000).nullable(), p_trigger_config: jsonObject,
     p_steps: z.array(jsonObject).max(100), p_is_enabled: z.boolean(),
+  }).strict(),
+  list_at_interfaces: z.object({ p_base_id: uuid }).strict(),
+  create_at_interface: z.object({
+    p_base_id: uuid, p_table_id: uuid.nullable(), p_name: z.string().trim().min(1).max(120),
+    p_description: nullableText, p_layout: z.enum([
+      'list','gallery','kanban','calendar','timeline','record_review','dashboard','form','overview','blank',
+    ]), p_config: jsonObject.optional(),
+    p_allowed_roles: z.array(z.enum(['owner','creator','editor','commenter','read_only'])).min(1),
+  }).strict(),
+  update_at_interface: z.object({
+    p_interface_id: uuid, p_table_id: uuid.nullable(), p_name: z.string().trim().min(1).max(120),
+    p_description: nullableText, p_layout: z.enum([
+      'list','gallery','kanban','calendar','timeline','record_review','dashboard','form','overview','blank',
+    ]), p_config: jsonObject,
+    p_allowed_roles: z.array(z.enum(['owner','creator','editor','commenter','read_only'])).min(1),
+  }).strict(),
+  publish_at_interface: z.object({ p_interface_id: uuid, p_publish: z.boolean() }).strict(),
+  create_at_api_token: z.object({
+    p_base_id: uuid, p_name: z.string().trim().min(1).max(120),
+    p_prefix: z.string().min(8).max(32), p_hash: z.string().regex(/^[0-9a-f]{64}$/),
+    p_scopes: z.array(z.enum(['read','write'])).min(1),
+    p_expires_at: z.string().datetime().nullable(),
+  }).strict(),
+  revoke_at_api_token: z.object({ p_token_id: uuid }).strict(),
+  list_at_api_tokens: z.object({ p_base_id: uuid }).strict(),
+  create_at_webhook: z.object({
+    p_base_id: uuid, p_table_id: uuid.nullable(), p_name: z.string().trim().min(1).max(120),
+    p_target_url: z.string().url().max(2048),
+    p_events: z.array(z.enum(['record_created','record_updated','record_deleted','form_submitted'])).min(1),
+    p_signing_secret_id: uuid,
+  }).strict(),
+  update_at_webhook_status: z.object({ p_webhook_id: uuid, p_is_active: z.boolean() }).strict(),
+  list_at_webhooks: z.object({ p_base_id: uuid }).strict(),
+  list_at_webhook_deliveries: z.object({ p_webhook_id: uuid }).strict(),
+  create_at_ai_agent_run: z.object({
+    p_base_id: uuid,p_table_id: uuid,p_field_id: uuid.nullable(),
+    p_action_type: z.enum(['summarize','classify','extract_from_attachment','generate_text']),
+    p_record_count: z.number().int().min(1).max(1000),p_estimated_cost_usd: z.number().min(0),
+  }).strict(),
+  apply_at_omni_batch: z.object({
+    p_base_id: uuid,
+    p_batch_id: uuid,
+    p_operations: z.array(omniOperationSchema).min(1).max(100),
   }).strict(),
 }
 

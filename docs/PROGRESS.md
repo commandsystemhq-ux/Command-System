@@ -1,10 +1,10 @@
 # Command System workspace — Batch 1 progress
 
 **Audit date:** 2026-12-31
-**Active scope:** Batch 3-A (Phases 6-8 from `docs/AIRTABLE_SPEC.md`) COMPLETE — Batch 2 is complete. Batch 3-B (Phases 9-10) remains gated.
+**Active scope:** Batch 3-B (Phases 9-10 from `docs/AIRTABLE_SPEC.md`) IN PROGRESS.
 **Preserve:** Existing Hono + Supabase PostgreSQL stack, P0-P4 backend/security behavior, and all existing tests. No Fastify migration.
 **Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor.
-**Batch 3-A implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`–`0014` are applied in SQL Editor. Do not start Batch 3-B (Phases 9–10).
+**Batch 3-A implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`–`0014` are applied in SQL Editor.
 
 Phase 0 audit findings below remain the baseline for Batch 1. This covers tracked app, server, trigger, migration, test, config, and documentation sources. Generated dependencies/build outputs (`node_modules`, `dist`) are not treated as source. Pre-existing uncommitted Airtable changes are not assumed shipped.
 
@@ -206,3 +206,11 @@ Acceptance:
 - **Phase 8:** Eight trigger types and eight action types are represented in a real configurable automation UI. Trigger.dev `atAutomationTask` uses bounded loops, variable substitution, and loop-origin protection; HTTP requests reuse DNS-pinned custom API handling.
 - **Verified locally:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (51 files, 403 tests), `npm run build`, `git diff --check`, and Playwright Chromium RTL Dark/Light at 1366×768 and 1920×1080 pass.
 - **Known pending environment gate:** Live Supabase testing remains pending until migrations `0011`–`0014` are applied in the Supabase SQL Editor. Temporary QA screenshots were inspected and removed.
+
+## Batch 3-B (Phases 9-10) — IN PROGRESS
+
+- **Phase 9 progress:** Added the P9/P10 migration, forced tenant RLS, RPC-backed interface drafts/publishing, role-filtered visibility, all ten layout choices, live-record list/gallery/kanban/calendar/timeline/review/overview/dashboard rendering, page search/filter, and configurable create/open/navigate/automation buttons. Empty tables render empty states, not fabricated metrics. The Chromium script now creates and publishes empty Dashboard and Kanban interfaces and checks the empty state, absence of fake KPIs, and role selection.
+- **Phase 10 progress:** Added hashed one-time personal tokens, paginated REST routes, webhook signing and DNS-pinned delivery/retry handling, API docs/token/webhook UI, and Omni preview/apply/undo foundation. Field Agent execution and mandatory estimate/confirm UX are not implemented yet; several requested end-to-end Phase 10 tests and interactive browser flows remain open.
+- **Security follow-up:** Field Agent run RPC now requires editor-or-higher base access, a supported matching field/action, and field edit permission; focused PGlite coverage was added. This does not constitute a complete Field Agent feature.
+- **Verification so far:** Typecheck and lint pass; all 413 tests pass across 54 files; production build passes with the large-chunk advisory; `git diff --check` passes. Chromium verifies the empty Dashboard/Kanban publish workflow and existing RTL Dark/Light layouts at 1366×768 and 1920×1080 with no console errors. The generated QA screenshots were deleted. No server-only keys/modules were found in `dist/`.
+- **Release blockers:** Complete Field Agents with server-side Smart Model Router, metering, budget guardrails and dry-run behavior; finish missing P9/P10 workflow tests and Playwright acceptance; re-run all gates and update this status only when they pass. Do not commit/push as a completed Batch 3-B release yet.

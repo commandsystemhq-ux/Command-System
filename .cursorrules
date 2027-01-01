@@ -1,4 +1,4 @@
-- Active priority: Batch 3-A (Phases 6–8 from `docs/AIRTABLE_SPEC.md`) COMPLETE. Preserve P0–P4 and completed Batch 1/Batch 2 behavior. Do not begin Batch 3-B (Phases 9–10) without approval.
+- Active priority: Batch 3-B (Phases 9–10 from `docs/AIRTABLE_SPEC.md`) IN PROGRESS. Preserve P0–P4 and completed Batch 1/Batch 2/Batch 3-A behavior.
 - Use strict TypeScript.
 - Use 100% RLS; force RLS on every tenant table.
 - Mutate tenant data only through security-definer RPCs with SET search_path = public.

@@ -260,6 +260,34 @@ try {
   assert(await page.getByLabel('ارتفاع الصف').inputValue() === 'واسع', 'Saved row height did not persist across reload')
   const reloadedViews = await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)
   assert(reloadedViews === savedViews, 'Saved view config changed unexpectedly during reload')
+
+  await page.getByRole('button', { name: 'إضافة جدول', exact: true }).click()
+  await page.getByRole('button', { name: 'جدول جديد فارغ', exact: true }).click()
+  await page.getByRole('button', { name: 'الواجهات', exact: true }).click()
+  const interfaceForm = page.locator('.airtable-interface-create')
+  const interfaceTable = interfaceForm.getByLabel('الجدول المرتبط')
+  const tableOptionCount = await interfaceTable.locator('option').count()
+  await interfaceTable.selectOption({ index: tableOptionCount - 1 })
+  await interfaceForm.getByLabel('اسم الواجهة').fill('لوحة اختبار فارغة')
+  await interfaceForm.getByLabel('التخطيط').selectOption('dashboard')
+  await interfaceForm.getByRole('button', { name: 'إنشاء مسودة' }).click()
+  await page.getByRole('button', { name: /لوحة اختبار فارغة/ }).click()
+  assert(await page.getByText('أضف سجلات فعلية إلى الجدول لعرض المؤشرات والرسوم.').isVisible(), 'Empty dashboard did not show a clean state')
+  assert(await page.locator('.airtable-interface-kpi').count() === 0, 'Empty dashboard displayed fabricated KPI values')
+  await page.getByRole('button', { name: 'نشر الواجهة', exact: true }).click()
+  assert(await page.getByText('منشورة', { exact: true }).count() >= 1, 'Interface publish action did not update its state')
+
+  await interfaceForm.getByLabel('اسم الواجهة').fill('لوحة كانبان فارغة')
+  await interfaceForm.getByLabel('التخطيط').selectOption('kanban')
+  await interfaceForm.getByLabel('معلّق').check()
+  await interfaceForm.getByLabel('قراءة فقط').check()
+  await interfaceForm.getByRole('button', { name: 'إنشاء مسودة' }).click()
+  await page.getByRole('button', { name: /لوحة كانبان فارغة/ }).click()
+  assert(await page.getByText('لا توجد سجلات لعرضها في اللوحة بعد.').isVisible(), 'Empty Kanban interface did not show a clean state')
+  await page.getByRole('button', { name: 'نشر الواجهة', exact: true }).click()
+  await page.waitForTimeout(100)
+  assert((await page.locator('.airtable-interface-sidebar nav').innerText()).includes('منشورة'), 'Published interface status is not visible in the interface list')
+
   await page.goto(`${baseUrl}/#/admin`, { waitUntil: 'networkidle' })
   await page.getByText('العودة للتطبيق').waitFor({ state: 'visible' })
   for (const error of browserErrors) failures.push(error)
@@ -268,7 +296,7 @@ try {
     for (const failure of failures) console.error(`- ${failure}`)
     process.exitCode = 1
   } else {
-    console.log('UI verification passed: empty base, table/field/record creation, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
+    console.log('UI verification passed: empty base, table/field/record creation, interface dashboard/kanban publish states, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
     console.log(`Screenshots: ${output}`)
   }
 } catch (error) {

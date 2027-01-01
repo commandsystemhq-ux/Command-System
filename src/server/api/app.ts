@@ -12,13 +12,15 @@ import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
 import type { FetchedOnboardingPage } from '../onboarding/urlFetcher'
 import { commerceDocumentSchema, customTestSchema } from './p4Handlers'
 import { isTriggerProvider, type TriggerWebhookResult } from './triggerWebhooks'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   airtableRpcArguments,
   airtableRpcRequestSchema,
   airtableSnapshotRequestSchema,
+  omniOperationSchema,
   type AirtableRpcOperation,
 } from '../../lib/airtable/schemas'
+import { planOmniRequest } from '../ai/omni'
 
 export { ApiError } from './errors'
 
@@ -180,7 +182,51 @@ export interface ApiServices {
     operation: AirtableRpcOperation | 'get_at_workspace_snapshot'
     args: Record<string, unknown>
   }): Promise<unknown>
+  authenticatePersonalToken?(tokenHash: string): Promise<{
+    tokenId: string
+    organizationId: string
+    baseId: string
+    scopes: string[]
+    createdBy: string | null
+  } | null>
+  getPublicApiRecords?(input: {
+    tokenHash: string
+    baseId: string
+    tableId: string
+    limit: number
+    filterFieldId: string | null
+    filterValue: string | null
+    sortFieldId: string | null
+    sortDirection: 'asc' | 'desc'
+    afterValue: string | null
+    afterId: string | null
+  }): Promise<unknown>
+  mutatePublicApiRecord?(input: {
+    tokenHash: string
+    baseId: string
+    tableId: string
+    recordId: string | null
+    action: 'create' | 'patch' | 'delete'
+    cells: Record<string, unknown>
+  }): Promise<string>
+  dispatchAirtableRecordEvent?(input: {
+    organizationId: string | null
+    recordId: string
+    eventType: 'record_created'|'record_updated'|'record_deleted'|'form_submitted'
+  }): Promise<void>
+  retryAirtableWebhookDelivery?(input: {
+    accessToken: string
+    organizationId: string
+    deliveryId: string
+  }): Promise<void>
 }
+
+const READ_ONLY_AIRTABLE_OPERATIONS = new Set<AirtableRpcOperation>([
+  'list_at_interfaces',
+  'list_at_api_tokens',
+  'list_at_webhooks',
+  'list_at_webhook_deliveries',
+])
 
 interface RateLimitEntry {
   resetAt: number
@@ -326,6 +372,7 @@ function getRateLimitKey(request: Request): string {
 export function createApiApp(
   overrides: Partial<ApiServices> = {},
   rateLimiter = new FixedWindowRateLimiter(),
+  personalTokenRateLimiter = new FixedWindowRateLimiter(120, 60_000),
 ) {
   const services = { ...createDefaultApiServices(), ...overrides }
   const app = new Hono()
@@ -336,7 +383,7 @@ export function createApiApp(
 
   app.use('/api/*', cors({
     origin: (origin) => !origin || allowedOrigins.includes(origin) ? origin : null,
-    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: [
       'Authorization',
       'Content-Type',
@@ -392,6 +439,167 @@ export function createApiApp(
     readiness: services.readiness(),
   }))
 
+  app.post('/api/v1/ai/omni', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const body = await parseJson(context.req.raw, z.object({
+      organizationId: z.string().uuid(),
+      baseId: z.string().uuid(),
+      request: z.string().trim().min(1).max(8000),
+      tables: z.array(z.object({
+        id: z.string().uuid(),
+        name: z.string().max(120),
+        fields: z.array(z.object({ id: z.string().uuid(), name: z.string().max(120) }).strict()).max(100),
+      }).strict()).max(500),
+    }).strict())
+    await requireMembership(authorized.userId, body.organizationId, services)
+    try {
+      return context.json(await planOmniRequest({
+        organizationId: body.organizationId,
+        request: body.request,
+        tables: body.tables,
+      }))
+    } catch (error) {
+      throw mapOmniError(error)
+    }
+  })
+
+  app.post('/api/v1/ai/omni/apply', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, z.object({
+      organizationId: z.string().uuid(),
+      baseId: z.string().uuid(),
+      operations: z.array(omniOperationSchema).min(1).max(100),
+    }).strict())
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    const batchId = randomUUID()
+    const result = await services.airtableRpc({
+      accessToken,
+      organizationId: body.organizationId,
+      operation: 'apply_at_omni_batch',
+      args: {
+        p_base_id: body.baseId,
+        p_batch_id: batchId,
+        p_operations: body.operations,
+      },
+    })
+    return context.json({ batchId, result })
+  })
+
+  app.get('/api/v1/bases/:baseId/tables/:tableId/records', async (context) => {
+    const token = getPersonalToken(context.req.header('authorization'))
+    if (!token) throw new ApiError(401, 'INVALID_API_TOKEN')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const principal = await services.authenticatePersonalToken?.(tokenHash)
+    if (!principal) throw new ApiError(401, 'INVALID_API_TOKEN')
+    if (!personalTokenRateLimiter.allow(tokenHash)) {
+      context.header('retry-after', '60')
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    if (!services.getPublicApiRecords) throw new ApiError(503, 'PUBLIC_API_UNAVAILABLE')
+    const baseId = parseUuidPath(context.req.param('baseId'))
+    const tableId = parseUuidPath(context.req.param('tableId'))
+    const url = new URL(context.req.url)
+    const limitValue = url.searchParams.get('limit')
+    const limit = limitValue === null ? 50 : Number(limitValue)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(400, 'INVALID_API_QUERY')
+    const filterFieldId = url.searchParams.get('filterFieldId')
+    const sortFieldId = url.searchParams.get('sortFieldId')
+    if (filterFieldId && !isUuid(filterFieldId) || sortFieldId && !isUuid(sortFieldId)) {
+      throw new ApiError(400, 'INVALID_API_QUERY')
+    }
+    const sortDirection = url.searchParams.get('sortDirection') ?? 'asc'
+    if (sortDirection !== 'asc' && sortDirection !== 'desc') throw new ApiError(400, 'INVALID_API_QUERY')
+    const cursor = decodeApiCursor(url.searchParams.get('cursor'))
+    const rawRows = await services.getPublicApiRecords({
+      tokenHash,
+      baseId,
+      tableId,
+      limit,
+      filterFieldId,
+      filterValue: url.searchParams.get('filterValue'),
+      sortFieldId,
+      sortDirection,
+      afterValue: cursor?.value ?? null,
+      afterId: cursor?.id ?? null,
+    })
+    if (!Array.isArray(rawRows)) throw new ApiError(503, 'PUBLIC_API_RESPONSE_INVALID')
+    const rows = rawRows.filter(isObjectRecord)
+    const hasMore = rows.length > limit
+    const page = rows.slice(0, limit)
+    const last = page.at(-1)
+    const nextCursor = hasMore && last && typeof last.sort_value === 'string' && typeof last.id === 'string'
+      ? encodeApiCursor({ value: last.sort_value, id: last.id })
+      : null
+    return context.json({
+      items: page.map(({ sort_value: _sortValue, ...record }) => record),
+      nextCursor,
+    })
+  })
+
+  app.post('/api/v1/bases/:baseId/tables/:tableId/records', async (context) => {
+    const token = getPersonalToken(context.req.header('authorization'))
+    if (!token) throw new ApiError(401, 'INVALID_API_TOKEN')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const principal = await services.authenticatePersonalToken?.(tokenHash)
+    if (!principal) throw new ApiError(401, 'INVALID_API_TOKEN')
+    if (!personalTokenRateLimiter.allow(tokenHash)) {
+      context.header('retry-after', '60')
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    const baseId = parseUuidPath(context.req.param('baseId'))
+    const tableId = parseUuidPath(context.req.param('tableId'))
+    const body = await parseJson(context.req.raw, z.object({ cells: z.record(z.string(), z.unknown()) }).strict())
+    if (!services.mutatePublicApiRecord) throw new ApiError(503, 'PUBLIC_API_UNAVAILABLE')
+    const recordId = await services.mutatePublicApiRecord({
+      tokenHash, baseId, tableId, recordId: null, action: 'create', cells: body.cells,
+    })
+    return context.json({ id: recordId }, 201)
+  })
+
+  app.patch('/api/v1/bases/:baseId/tables/:tableId/records/:recordId', async (context) => {
+    const token = getPersonalToken(context.req.header('authorization'))
+    if (!token) throw new ApiError(401, 'INVALID_API_TOKEN')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const principal = await services.authenticatePersonalToken?.(tokenHash)
+    if (!principal) throw new ApiError(401, 'INVALID_API_TOKEN')
+    if (!personalTokenRateLimiter.allow(tokenHash)) {
+      context.header('retry-after', '60')
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    const baseId = parseUuidPath(context.req.param('baseId'))
+    const tableId = parseUuidPath(context.req.param('tableId'))
+    const recordId = parseUuidPath(context.req.param('recordId'))
+    const body = await parseJson(context.req.raw, z.object({ cells: z.record(z.string(), z.unknown()) }).strict())
+    if (!services.mutatePublicApiRecord) throw new ApiError(503, 'PUBLIC_API_UNAVAILABLE')
+    await services.mutatePublicApiRecord({
+      tokenHash, baseId, tableId, recordId, action: 'patch', cells: body.cells,
+    })
+    return context.json({ id: recordId })
+  })
+
+  app.delete('/api/v1/bases/:baseId/tables/:tableId/records/:recordId', async (context) => {
+    const token = getPersonalToken(context.req.header('authorization'))
+    if (!token) throw new ApiError(401, 'INVALID_API_TOKEN')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const principal = await services.authenticatePersonalToken?.(tokenHash)
+    if (!principal) throw new ApiError(401, 'INVALID_API_TOKEN')
+    if (!personalTokenRateLimiter.allow(tokenHash)) {
+      context.header('retry-after', '60')
+      return context.json({ error: 'RATE_LIMITED' }, 429)
+    }
+    const baseId = parseUuidPath(context.req.param('baseId'))
+    const tableId = parseUuidPath(context.req.param('tableId'))
+    const recordId = parseUuidPath(context.req.param('recordId'))
+    if (!services.mutatePublicApiRecord) throw new ApiError(503, 'PUBLIC_API_UNAVAILABLE')
+    await services.mutatePublicApiRecord({
+      tokenHash, baseId, tableId, recordId, action: 'delete', cells: {},
+    })
+    return context.json({ id: recordId, deleted: true })
+  })
+
   app.post('/api/public/forms/:token/submit', async (context) => {
     const key = `public-form:${getRateLimitKey(context.req.raw)}:${context.req.param('token')}`
     if (!rateLimiter.allow(key)) throw new ApiError(429, 'RATE_LIMITED')
@@ -403,6 +611,11 @@ export function createApiApp(
       shareTokenHash,
       cells: body.cells,
       honeypot: body.honeypot,
+    })
+    await services.dispatchAirtableRecordEvent?.({
+      organizationId: null,
+      recordId,
+      eventType: 'form_submitted',
     })
     return context.json({ recordId })
   })
@@ -428,7 +641,9 @@ export function createApiApp(
     if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
     const body = await parseJson(context.req.raw, airtableRpcRequestSchema)
     const membership = await requireMembership(authorized.userId, body.organizationId, services)
-    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    if (membership.role === 'viewer' && !READ_ONLY_AIRTABLE_OPERATIONS.has(body.operation)) {
+      throw new ApiError(403, 'FORBIDDEN')
+    }
     const args = airtableRpcArguments[body.operation].safeParse(body.args)
     if (!args.success) throw new ApiError(400, 'INVALID_REQUEST')
     const result = await services.airtableRpc({
@@ -437,7 +652,32 @@ export function createApiApp(
       operation: body.operation,
       args: args.data,
     })
+    const eventType = getRecordEventType(body.operation)
+    if (eventType && typeof result === 'string') {
+      await services.dispatchAirtableRecordEvent?.({
+        organizationId: body.organizationId,
+        recordId: result,
+        eventType,
+      })
+    }
     return context.json({ result })
+  })
+
+  app.post('/api/airtable/webhook-deliveries/:deliveryId/retry', async (context) => {
+    const authorized = await authorizeOrganization(context.req.raw, services)
+    const accessToken = getBearerToken(context.req.header('authorization'))
+    if (!accessToken) throw new ApiError(401, 'UNAUTHENTICATED')
+    const body = await parseJson(context.req.raw, z.object({ organizationId: z.string().uuid() }).strict())
+    const membership = await requireMembership(authorized.userId, body.organizationId, services)
+    if (membership.role === 'viewer') throw new ApiError(403, 'FORBIDDEN')
+    if (!services.retryAirtableWebhookDelivery) throw new ApiError(503, 'WEBHOOK_RETRY_UNAVAILABLE')
+    const deliveryId = parseUuidPath(context.req.param('deliveryId'))
+    await services.retryAirtableWebhookDelivery({
+      accessToken,
+      organizationId: body.organizationId,
+      deliveryId,
+    })
+    return context.json({ retried: true })
   })
 
   app.post('/api/onboarding/ingest-url', async (context) => {
@@ -811,4 +1051,60 @@ function verifyCustomSignature(rawBody: string, signature: string | null, secret
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Buffer.from(digest).toString('hex')
+}
+
+const apiCursorSchema = z.object({ value: z.string().max(2048), id: z.string().uuid() }).strict()
+
+function getPersonalToken(header: string | undefined): string | null {
+  const token = getBearerToken(header)
+  return token && /^cs_pat_[A-Za-z0-9_-]{32,100}$/.test(token) ? token : null
+}
+
+function parseUuidPath(value: string): string {
+  if (!isUuid(value)) throw new ApiError(400, 'INVALID_REQUEST')
+  return value
+}
+
+function isUuid(value: string): boolean {
+  return z.string().uuid().safeParse(value).success
+}
+
+function decodeApiCursor(value: string | null): { value: string; id: string } | null {
+  if (value === null) return null
+  if (value.length > 4096) throw new ApiError(400, 'INVALID_CURSOR')
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as unknown
+  } catch {
+    throw new ApiError(400, 'INVALID_CURSOR')
+  }
+  const parsed = apiCursorSchema.safeParse(decoded)
+  if (!parsed.success) throw new ApiError(400, 'INVALID_CURSOR')
+  return parsed.data
+}
+
+function encodeApiCursor(cursor: { value: string; id: string }): string {
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url')
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function getRecordEventType(
+  operation: AirtableRpcOperation,
+): 'record_created'|'record_updated'|'record_deleted'|null {
+  if (operation === 'create_at_record') return 'record_created'
+  if (operation === 'patch_at_record_cells') return 'record_updated'
+  if (operation === 'delete_at_record') return 'record_deleted'
+  return null
+}
+
+function mapOmniError(error: unknown): ApiError {
+  const message = error instanceof Error ? error.message : ''
+  if (message === 'QUOTA_EXCEEDED') return new ApiError(429, 'QUOTA_EXCEEDED')
+  if (message.includes('INVALID') || message.includes('OMNI_REQUEST')) return new ApiError(400, 'INVALID_REQUEST')
+  if (message === 'FORBIDDEN') return new ApiError(403, 'FORBIDDEN')
+  console.warn(JSON.stringify({ event: 'omni_plan_failed', code: 'OMNI_PLAN_UNAVAILABLE' }))
+  return new ApiError(503, 'OMNI_PLAN_UNAVAILABLE')
 }

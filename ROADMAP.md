@@ -1,18 +1,26 @@
-# P0-P6 Roadmap
+# Command System Roadmap
 
-## Active approved scope — Batch 3-A (Phases 6-8) COMPLETE
+## Active approved scope — Batch 3-B (Phases 9-10) IN PROGRESS
+- [ ] Phase 9: complete the 10-layout data-bound interface builder, role visibility, and explicit draft/publish workflow.
+- [ ] Phase 10: complete Omni preview/apply/undo, Field Agents with cost confirmation, public API/tokens, outbound webhooks, and developer docs.
+- [ ] Verify the new workflows with focused Vitest/PGlite tests and the required Chromium interface flows.
+- [ ] Release gate: typecheck, lint, full tests, build, bundle secret scan, `git diff --check`, and migration/live activation checklist.
+- Current implementation is partial; do not mark Phases 9-10 build-complete until all gates pass.
+
+## Earlier carry-forward items (outside the active Batch 3-B scope)
 - [ ] Phase 4: linked records, lookup/count/rollup, safe formula AST, and dependency graph.
 - [ ] Phase 5: persisted Kanban, Calendar, Gallery, Timeline, Gantt, List, and Map views.
-- Preserve P0-P4 backend/security behavior and completed Batch 1.
-- Batch 3 (Phases 6-10) remains gated on explicit approval.
+
+## Completed approved scope — Batch 3-A (Phases 6-8)
+- Status and local verification details are recorded in [docs/PROGRESS.md](./docs/PROGRESS.md).
 
 ## Completed approved scope — Batch 1 (Phases 1-3)
 - [x] Phase 1: relational workspace data model, authenticated Hono/RPC API, client store, fractional ordering, and immutable operation log.
 - [x] Phase 2: clean-empty customer grid, field registry, basic fields, anchored field creation, and accessible shell.
 - [x] Phase 3: persisted per-view filters, sorting, grouping, coloring, hidden/reordered fields, and operation-backed undo/redo.
 - Preserve existing Hono + Supabase PostgreSQL stack, all P0-P4 backend/security behavior, and existing tests.
-- Offline/PGlite and Chromium acceptance gates pass; live Supabase verification remains pending until migrations 0011 and 0012 are applied to the project.
-- Batch 2+ remains gated on explicit approval.
+- Offline/PGlite and Chromium acceptance gates passed for Batch 1; live Supabase verification remains pending until migrations `0011`–`0014` are applied to the project.
+- Batch 2 and Batch 3-A implementation status is documented in [docs/PROGRESS.md](./docs/PROGRESS.md); Batch 3-B is the active approved scope above.
 
 ## P0 Foundation — COMPLETE
 - [x] React/TypeScript/Vite/Tailwind RTL shell

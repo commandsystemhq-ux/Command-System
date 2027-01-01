@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent,
 import {
   ChevronDown,
   Command,
+  Code2,
   Copy,
   Database,
   Download,
@@ -23,6 +24,7 @@ const AutomationsTab = lazy(() => import('./AutomationsTab').then((module) => ({
 const InterfacesTab = lazy(() => import('./InterfacesTab').then((module) => ({ default: module.InterfacesTab })))
 const FormsTab = lazy(() => import('./FormsTab').then((module) => ({ default: module.FormsTab })))
 const AssistantDrawer = lazy(() => import('./AssistantDrawer').then((module) => ({ default: module.AssistantDrawer })))
+const ApiDocsDialog = lazy(() => import('./ApiDocsDialog').then((module) => ({ default: module.ApiDocsDialog })))
 import {
   executeAirtableOperation,
   loadAirtableSnapshot,
@@ -109,6 +111,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
   })
   const [baseMenu, setBaseMenu] = useState(false)
   const [accountMenu, setAccountMenu] = useState(false)
+  const [apiDocsOpen, setApiDocsOpen] = useState(false)
   const [editingBase, setEditingBase] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const [baseHomeOpen, setBaseHomeOpen] = useState(false)
@@ -487,6 +490,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             {accountMenu && (
               <div className="airtable-header-popover account-popover" role="menu">
                 <button type="button">الحساب والخطة</button>
+                <button type="button" onClick={() => { setApiDocsOpen(true); setAccountMenu(false) }}><Code2 size={14} /> API والمطوّرون</button>
                 <button type="button">واتساب</button>
                 <button type="button"><LogOut size={14} /> تسجيل الخروج</button>
               </div>
@@ -512,7 +516,12 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             baseId={activeBaseId}
             storeContext={storeContext}
           /></Suspense></div>
-          <div className="airtable-tab-panel" hidden={tab !== 'interfaces'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><InterfacesTab system={system} /></Suspense></div>
+          <div className="airtable-tab-panel" hidden={tab !== 'interfaces'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><InterfacesTab
+            baseId={activeBaseId}
+            snapshot={airtableSnapshot}
+            storeContext={storeContext}
+            onSnapshotChange={setAirtableSnapshot}
+          /></Suspense></div>
           <div className="airtable-tab-panel" hidden={tab !== 'forms'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><FormsTab
             tables={tables}
             baseId={activeBaseId}
@@ -522,7 +531,14 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
           /></Suspense></div>
         </div>
         {airtableLoadError && <p className="airtable-storage-error" role="alert">{airtableLoadError}</p>}
-        {assistantOpen && <Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AssistantDrawer onClose={() => setAssistantOpen(false)} /></Suspense>}
+        {assistantOpen && <Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AssistantDrawer
+          onClose={() => setAssistantOpen(false)}
+          system={system}
+          baseId={activeBaseId}
+          snapshot={airtableSnapshot}
+          storeContext={storeContext}
+          onSnapshotChange={setAirtableSnapshot}
+        /></Suspense>}
       </div>
       {baseHomeOpen && <div className="airtable-modal-backdrop" role="presentation" onMouseDown={() => setBaseHomeOpen(false)}>
         <div className="airtable-base-home" role="dialog" aria-modal="true" aria-label="مساحات العمل والقواعد" onMouseDown={(event) => event.stopPropagation()}>
@@ -546,6 +562,14 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
           </footer>
         </div>
       </div>}
+      {apiDocsOpen && <Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}>
+        <ApiDocsDialog
+          baseId={activeBaseId}
+          snapshot={airtableSnapshot}
+          storeContext={storeContext}
+          onClose={() => setApiDocsOpen(false)}
+        />
+      </Suspense>}
     </main>
   )
 }

@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { z } from 'zod'
 import { TOKEN_TOPUP_PACKS } from '../../lib/billing/plans'
 import { createSandboxRunner } from '../sandbox/createRunner'
 import { decryptSecret, type EncryptedSecret } from '../crypto/vault'
@@ -10,7 +11,7 @@ import { createWhatsAppCloudClient } from '../whatsapp/cloudClient'
 import { verifyHubChallenge, verifyWhatsAppSignature } from '../whatsapp/webhookHandler'
 import { routeWebhookEvent, dispatchIncomingWebhook } from '../automation/triggerClient'
 import { updateWhatsAppDeliveryStatus } from '../automation/supabaseStore'
-import { fetchOnboardingUrl } from '../onboarding/urlFetcher'
+import { fetchOnboardingUrl, postSafeWebhook } from '../onboarding/urlFetcher'
 import { generateExecutiveBrief } from '../../lib/analytics/executiveBrief'
 import { aggregateRoiMetrics } from '../../lib/analytics/roiTracker'
 import { synthesizeExecutiveBrief } from '../analytics/briefTts'
@@ -49,6 +50,140 @@ function getUserClient(accessToken: string): SupabaseClient {
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
     auth: { autoRefreshToken: false, persistSession: false },
   })
+}
+
+function mapPublicApiError(message: string): ApiError {
+  if (message.includes('API_TOKEN_SCOPE_DENIED') || message.includes('FORBIDDEN')
+    || message.includes('FIELD_EDIT_FORBIDDEN')) return new ApiError(403, 'FORBIDDEN')
+  if (message.includes('INVALID_API_TOKEN')) return new ApiError(401, 'INVALID_API_TOKEN')
+  if (message.includes('NOT_FOUND') || message.includes('API_BASE_NOT_FOUND')) return new ApiError(404, 'NOT_FOUND')
+  if (message.includes('INVALID_') || message.includes('UNKNOWN_FIELD_ID')) return new ApiError(400, 'INVALID_REQUEST')
+  return new ApiError(503, 'PUBLIC_API_OPERATION_FAILED')
+}
+
+type AirtableWebhookEvent = 'record_created'|'record_updated'|'record_deleted'|'form_submitted'
+
+async function dispatchAirtableEvent(input: {
+  organizationId: string | null
+  recordId: string
+  eventType: AirtableWebhookEvent
+}): Promise<void> {
+  const client = getServiceClient()
+  const recordResult = await client.from('at_records')
+    .select('id,organization_id,table_id,cells,created_at,updated_at,deleted_at')
+    .eq('id', input.recordId)
+    .maybeSingle()
+  if (recordResult.error || !recordResult.data) {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_record_load_failed', code: 'RECORD_UNAVAILABLE' }))
+    return
+  }
+  const record = recordResult.data
+  const organizationId = input.organizationId ?? record.organization_id
+  if (record.organization_id !== organizationId) {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_tenant_mismatch', code: 'TENANT_MISMATCH' }))
+    return
+  }
+  const tableResult = await client.from('at_tables').select('base_id')
+    .eq('organization_id', organizationId).eq('id', record.table_id).maybeSingle()
+  if (tableResult.error || !tableResult.data) {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_table_load_failed', code: 'TABLE_UNAVAILABLE' }))
+    return
+  }
+  const webhooksResult = await client.from('at_webhooks')
+    .select('id,organization_id,base_id,table_id,name,target_url,events,signing_secret_id,is_active')
+    .eq('organization_id', organizationId)
+    .eq('base_id', tableResult.data.base_id)
+    .eq('is_active', true)
+  if (webhooksResult.error) {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_list_failed', code: 'WEBHOOK_LIST_UNAVAILABLE' }))
+    return
+  }
+  const payload = {
+    event: input.eventType,
+    occurredAt: new Date().toISOString(),
+    record: {
+      id: record.id,
+      tableId: record.table_id,
+      cells: record.cells,
+      createdAt: record.created_at,
+      updatedAt: record.updated_at,
+      deletedAt: record.deleted_at,
+    },
+  }
+  for (const webhook of webhooksResult.data ?? []) {
+    if (!Array.isArray(webhook.events) || !webhook.events.includes(input.eventType)
+      || (webhook.table_id && webhook.table_id !== record.table_id)) continue
+    await deliverWebhook({
+      organizationId,
+      webhook,
+      eventType: input.eventType,
+      payload,
+      attempt: 1,
+    })
+  }
+}
+
+async function deliverWebhook(input: {
+  organizationId: string
+  webhook: {
+    id: string
+    target_url: string
+    signing_secret_id: string | null
+  }
+  eventType: string
+  payload: unknown
+  attempt: number
+}): Promise<void> {
+  const client = getServiceClient()
+  const body = JSON.stringify(input.payload)
+  let statusCode: number | null = null
+  let status: 'delivered'|'failed' = 'failed'
+  let failure: string | null = null
+  const secret = await loadVaultSecret(client, input.organizationId, input.webhook.signing_secret_id)
+  if (!secret) {
+    failure = 'SIGNING_SECRET_UNAVAILABLE'
+  } else {
+    try {
+      const signature = createHmac('sha256', secret).update(body).digest('hex')
+      const response = await postSafeWebhook(input.webhook.target_url, body, {
+        'X-Command-Signature': `sha256=${signature}`,
+      })
+      statusCode = response.statusCode
+      status = response.statusCode >= 200 && response.statusCode < 300 && !response.redirected
+        ? 'delivered'
+        : 'failed'
+      if (response.redirected) failure = 'REDIRECT_BLOCKED'
+      else if (status === 'failed') failure = 'WEBHOOK_HTTP_ERROR'
+    } catch (error) {
+      failure = safeWebhookFailure(error)
+    }
+  }
+  const { error } = await client.rpc('record_at_webhook_delivery', {
+    p_org_id: input.organizationId,
+    p_webhook_id: input.webhook.id,
+    p_event_type: input.eventType,
+    p_status_code: statusCode,
+    p_status: status,
+    p_error: failure,
+    p_payload: input.payload,
+    p_attempt: input.attempt,
+  })
+  if (error) {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_delivery_log_failed', code: 'DELIVERY_LOG_UNAVAILABLE' }))
+    return
+  }
+  if (status === 'failed') {
+    console.warn(JSON.stringify({ event: 'airtable_webhook_delivery_failed', code: failure ?? 'WEBHOOK_DELIVERY_FAILED' }))
+  }
+}
+
+function safeWebhookFailure(error: unknown): string {
+  const code = error instanceof Error ? error.message : ''
+  const allowed = new Set([
+    'INVALID_URL','UNSUPPORTED_URL_SCHEME','URL_CREDENTIALS_NOT_ALLOWED','PRIVATE_URL_BLOCKED',
+    'URL_DNS_LOOKUP_FAILED','URL_FETCH_TIMEOUT','WEBHOOK_RESPONSE_TOO_LARGE','WEBHOOK_DELIVERY_TIMEOUT',
+  ])
+  return allowed.has(code) ? code : 'WEBHOOK_DELIVERY_FAILED'
 }
 
 async function loadVaultSecret(
@@ -157,6 +292,96 @@ export function createDefaultApiServices(): ApiServices {
         throw new ApiError(400, 'AIRTABLE_RPC_FAILED')
       }
       return data
+    },
+    async authenticatePersonalToken(tokenHash) {
+      const { data, error } = await getServiceClient().rpc('authenticate_at_api_token', { p_hash: tokenHash })
+      if (error) throw new ApiError(503, 'PUBLIC_API_AUTH_UNAVAILABLE')
+      const row = Array.isArray(data) ? data[0] : null
+      if (!row || typeof row !== 'object') return null
+      const parsed = z.object({
+        token_id: z.string().uuid(),
+        organization_id: z.string().uuid(),
+        base_id: z.string().uuid(),
+        scopes: z.array(z.string()),
+        created_by: z.string().uuid().nullable(),
+      }).safeParse(row)
+      if (!parsed.success) throw new ApiError(503, 'PUBLIC_API_AUTH_RESPONSE_INVALID')
+      return {
+        tokenId: parsed.data.token_id,
+        organizationId: parsed.data.organization_id,
+        baseId: parsed.data.base_id,
+        scopes: parsed.data.scopes,
+        createdBy: parsed.data.created_by,
+      }
+    },
+    async getPublicApiRecords(input) {
+      const { data, error } = await getServiceClient().rpc('api_get_at_records', {
+        p_token_hash: input.tokenHash,
+        p_base_id: input.baseId,
+        p_table_id: input.tableId,
+        p_limit: input.limit,
+        p_filter_field_id: input.filterFieldId,
+        p_filter_value: input.filterValue,
+        p_sort_field_id: input.sortFieldId,
+        p_sort_direction: input.sortDirection,
+        p_after_value: input.afterValue,
+        p_after_id: input.afterId,
+      })
+      if (error) throw mapPublicApiError(error.message)
+      return data
+    },
+    async mutatePublicApiRecord(input) {
+      const { data, error } = await getServiceClient().rpc('api_mutate_at_record', {
+        p_token_hash: input.tokenHash,
+        p_base_id: input.baseId,
+        p_table_id: input.tableId,
+        p_record_id: input.recordId,
+        p_action: input.action,
+        p_cells: input.cells,
+      })
+      if (error) throw mapPublicApiError(error.message)
+      if (typeof data !== 'string') throw new ApiError(503, 'PUBLIC_API_MUTATION_RESPONSE_INVALID')
+      const eventType = input.action === 'create' ? 'record_created'
+        : input.action === 'patch' ? 'record_updated' : 'record_deleted'
+      await dispatchAirtableEvent({
+        organizationId: null,
+        recordId: data,
+        eventType,
+      })
+      return data
+    },
+    async dispatchAirtableRecordEvent(input) {
+      await dispatchAirtableEvent(input)
+    },
+    async retryAirtableWebhookDelivery(input) {
+      const client = getServiceClient()
+      const deliveryResult = await client.from('at_webhook_deliveries')
+        .select('webhook_id,event_type,attempt,payload')
+        .eq('organization_id', input.organizationId)
+        .eq('id', input.deliveryId)
+        .maybeSingle()
+      if (deliveryResult.error) throw new ApiError(503, 'WEBHOOK_DELIVERY_LOAD_FAILED')
+      if (!deliveryResult.data) throw new ApiError(404, 'WEBHOOK_DELIVERY_NOT_FOUND')
+      const webhookId = deliveryResult.data.webhook_id
+      const accessCheck = await getUserClient(input.accessToken).rpc('list_at_webhook_deliveries', {
+        p_org_id: input.organizationId,
+        p_webhook_id: webhookId,
+      })
+      if (accessCheck.error) throw new ApiError(403, 'FORBIDDEN')
+      const webhookResult = await client.from('at_webhooks')
+        .select('id,organization_id,base_id,table_id,target_url,events,signing_secret_id,is_active')
+        .eq('organization_id', input.organizationId)
+        .eq('id', webhookId)
+        .maybeSingle()
+      if (webhookResult.error) throw new ApiError(503, 'WEBHOOK_LOAD_FAILED')
+      if (!webhookResult.data) throw new ApiError(404, 'WEBHOOK_NOT_FOUND')
+      await deliverWebhook({
+        organizationId: input.organizationId,
+        webhook: webhookResult.data,
+        eventType: deliveryResult.data.event_type,
+        payload: deliveryResult.data.payload,
+        attempt: deliveryResult.data.attempt + 1,
+      })
     },
     verifyWhatsAppSignature(rawBody, signature) {
       return verifyWhatsAppSignature(rawBody, signature, process.env.WHATSAPP_APP_SECRET)

@@ -650,3 +650,117 @@
   .airtable-workspace.with-assistant .airtable-body { display: none; }
   .airtable-workspace.with-assistant .airtable-assistant-drawer { flex: 1 1 100%; width: 100%; }
 }
+
+.airtable-interfaces-builder { display:flex; flex-direction:column; gap:14px; }
+.airtable-interfaces-heading { display:flex; align-items:center; justify-content:space-between; }
+.airtable-interfaces-heading h1 { margin:0; font-size:20px; }
+.airtable-interfaces-heading p { margin:4px 0 0; color:var(--at-muted); font-size:12px; }
+.airtable-interfaces-heading > span { color:var(--at-muted); font-size:12px; }
+.airtable-interface-workspace { min-height:560px; display:grid; grid-template-columns:280px minmax(0,1fr); border:1px solid var(--at-line); border-radius:12px; overflow:hidden; background:var(--at-card); }
+.airtable-interface-sidebar { max-height:calc(100dvh - 180px); overflow:auto; border-left:1px solid var(--at-line); background:var(--at-surface); }
+.airtable-interface-create { display:flex; flex-direction:column; gap:10px; padding:13px; border-bottom:1px solid var(--at-line); }
+.airtable-interface-create > label { display:flex; flex-direction:column; gap:5px; color:var(--at-muted); font-size:11px; }
+.airtable-interface-create input:not([type="checkbox"]),.airtable-interface-create select,.airtable-interface-filters input,.airtable-interface-filters select,.airtable-interface-form input { min-width:0; height:34px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-card); color:var(--at-text); padding:0 8px; }
+.airtable-interface-create fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 8px; border:1px solid var(--at-line); border-radius:8px; padding:8px; }
+.airtable-interface-create legend { color:var(--at-muted); font-size:10px; }
+.airtable-interface-create fieldset label { display:flex; align-items:center; gap:5px; font-size:11px; }
+.airtable-interface-create > button,.airtable-interface-toolbar > button,.airtable-interface-actions button,.airtable-interface-form button { min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:7px; background:var(--at-accent); color:#04101e; padding:0 10px; font-size:12px; font-weight:700; }
+.airtable-interface-sidebar nav { display:flex; flex-direction:column; padding:8px; }
+.airtable-interface-sidebar nav > button { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-height:46px; border:0; border-radius:7px; background:transparent; color:var(--at-text); padding:8px; text-align:right; }
+.airtable-interface-sidebar nav > button.active { background:rgba(0,212,255,.1); }
+.airtable-interface-sidebar nav > button small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-canvas { min-width:0; max-height:calc(100dvh - 180px); overflow:auto; }
+.airtable-interface-placeholder { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--at-muted); text-align:center; }
+.airtable-interface-placeholder h2 { margin:10px 0 4px; color:var(--at-text); font-size:16px; }
+.airtable-interface-placeholder p { margin:0; font-size:12px; }
+.airtable-interface-toolbar { position:sticky; top:0; z-index:2; min-height:46px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--at-line); background:var(--at-surface); padding:5px 12px; }
+.airtable-interface-toolbar > div { display:flex; align-items:center; gap:10px; }
+.airtable-interface-toolbar > div > span { border:1px solid var(--at-line); border-radius:12px; color:var(--at-muted); padding:3px 8px; font-size:10px; }
+.airtable-interface-toolbar > button { min-height:30px; }
+.airtable-interface-page { padding:18px; }
+.airtable-interface-page-title { margin-bottom:12px; }
+.airtable-interface-page-title > span { color:var(--at-muted); font-size:10px; }
+.airtable-interface-page-title h2 { margin:4px 0; font-size:18px; }
+.airtable-interface-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+.airtable-interface-filters > label:first-child { flex:1 1 200px; display:flex; align-items:center; gap:6px; color:var(--at-muted); }
+.airtable-interface-filters > label:first-child input { flex:1; }
+.airtable-interface-filters > label:not(:first-child) { display:flex; align-items:center; gap:6px; color:var(--at-muted); font-size:11px; }
+.airtable-interface-filters input,.airtable-interface-filters select { max-width:220px; }
+.airtable-interface-records { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; }
+.airtable-interface-record { min-width:0; border:1px solid var(--at-line); border-radius:9px; background:var(--at-surface); padding:10px; }
+.airtable-interface-record > div { display:flex; flex-direction:column; gap:3px; padding:3px 0; overflow-wrap:anywhere; }
+.airtable-interface-record small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-record span { font-size:12px; }
+.airtable-interface-dashboard { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.airtable-interface-kpi,.airtable-interface-chart { min-width:0; border:1px solid var(--at-line); border-radius:10px; background:var(--at-surface); padding:12px; }
+.airtable-interface-kpi { display:flex; flex-direction:column; gap:8px; }
+.airtable-interface-kpi small,.airtable-interface-chart h3 { margin:0; color:var(--at-muted); font-size:11px; font-weight:500; }
+.airtable-interface-kpi strong { font-size:26px; }
+.airtable-interface-chart svg { display:block; width:100%; max-height:170px; overflow:visible; color:var(--at-text); }
+.airtable-interface-chart ul { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 0; padding:0; list-style:none; color:var(--at-muted); font-size:10px; }
+.airtable-interface-chart li { display:flex; align-items:center; gap:4px; }
+.airtable-interface-chart li i { width:7px; height:7px; border-radius:50%; }
+.airtable-interface-overview > strong { display:block; margin-bottom:8px; }
+.airtable-interface-sequence { display:flex; flex-direction:column; gap:9px; }
+.airtable-interface-sequence article { display:grid; grid-template-columns:minmax(120px,.5fr) minmax(0,1fr); gap:8px; }
+.airtable-interface-sequence time { align-self:start; color:var(--at-muted); font-size:10px; direction:ltr; text-align:right; }
+.airtable-interface-form { max-width:540px; display:grid; gap:10px; }
+.airtable-interface-form label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
+.airtable-interface-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.airtable-interface-actions button:nth-child(2) { border:1px solid var(--at-line); background:var(--at-surface); color:var(--at-text); font-weight:500; }
+.airtable-interface-chart-caption { display:flex; align-items:center; gap:5px; margin-top:8px; color:var(--at-muted); font-size:10px; }
+.airtable-interface-kanban,.airtable-interface-calendar { display:grid; grid-auto-columns:minmax(240px,1fr); grid-auto-flow:column; gap:9px; overflow:auto; }
+.airtable-interface-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:9px; }
+.airtable-interface-kanban > section,.airtable-interface-calendar > section { min-width:0; border:1px solid var(--at-line); border-radius:9px; background:var(--at-surface); padding:9px; }
+.airtable-interface-kanban h3,.airtable-interface-calendar h3 { display:flex; align-items:center; justify-content:space-between; margin:0 0 8px; font-size:12px; }
+.airtable-interface-kanban h3 small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-review nav { display:flex; align-items:center; gap:8px; margin-bottom:9px; }
+.airtable-interface-review nav button { min-height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-surface); padding:0 8px; font-size:10px; }
+.airtable-interface-review nav button:disabled { opacity:.4; }
+.airtable-interface-review nav span { color:var(--at-muted); font-size:10px; }
+@media (max-width:760px) {
+  .airtable-interface-workspace { grid-template-columns:1fr; }
+  .airtable-interface-sidebar { max-height:340px; border-left:0; border-bottom:1px solid var(--at-line); }
+  .airtable-interface-sidebar nav { max-height:150px; overflow:auto; }
+  .airtable-interface-canvas { max-height:none; min-height:360px; }
+  .airtable-interface-dashboard { grid-template-columns:1fr; }
+  .airtable-interfaces-builder { padding:12px 10px 36px; }
+}
+.airtable-api-docs { width:min(940px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); display:flex; flex-direction:column; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); box-shadow:0 24px 70px rgba(0,0,0,.45); }
+.airtable-api-docs > header { min-height:58px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--at-line); padding:8px 14px; }
+.airtable-api-docs > header > div { display:flex; align-items:center; gap:9px; }
+.airtable-api-docs > header h2 { margin:0; font-size:15px; }
+.airtable-api-docs > header p { margin:3px 0 0; color:var(--at-muted); font-size:10px; }
+.airtable-api-docs > header > button { width:32px; height:32px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); }
+.airtable-api-docs-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; overflow:auto; padding:12px; }
+.airtable-api-docs-body > section { min-width:0; border:1px solid var(--at-line); border-radius:10px; background:var(--at-surface); padding:12px; }
+.airtable-api-docs-body > section:first-child { grid-column:1/-1; }
+.airtable-api-docs-body h3 { display:flex; align-items:center; gap:6px; margin:0 0 8px; font-size:13px; }
+.airtable-api-docs-body h4 { display:flex; align-items:center; gap:6px; margin:10px 0 5px; font-size:11px; }
+.airtable-api-docs-body p { color:var(--at-muted); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+.airtable-api-docs-body code { font-family:Consolas,monospace; direction:ltr; unicode-bidi:isolate; color:var(--at-accent); font-size:10px; overflow-wrap:anywhere; }
+.airtable-api-docs-body pre { max-width:100%; overflow:auto; border:1px solid var(--at-line); border-radius:7px; background:var(--at-bg); padding:9px; white-space:pre-wrap; }
+.airtable-api-docs-body > section > label { display:flex; align-items:center; gap:8px; color:var(--at-muted); font-size:11px; }
+.airtable-api-docs-body > section > label select { height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-card); color:var(--at-text); padding:0 6px; }
+.airtable-api-id-map,.airtable-api-token-list { display:flex; flex-direction:column; gap:5px; margin:8px 0; padding:0; list-style:none; }
+.airtable-api-id-map li { display:flex; justify-content:space-between; gap:10px; padding:4px 0; border-bottom:1px solid var(--at-line); font-size:10px; }
+.airtable-api-create { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.airtable-api-create > input:not([type="checkbox"]),.airtable-api-create > select { flex:1 1 130px; min-width:0; height:32px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-card); color:var(--at-text); padding:0 8px; font-size:11px; }
+.airtable-api-create > label { display:flex; align-items:center; gap:4px; white-space:nowrap; color:var(--at-muted); font-size:10px; }
+.airtable-api-create > button,.airtable-api-token-list > li > button,.airtable-delivery-log article > button,.airtable-api-token-once button { min-height:30px; display:inline-flex; align-items:center; justify-content:center; gap:5px; border:1px solid var(--at-line); border-radius:6px; background:transparent; color:var(--at-text); padding:0 8px; font-size:10px; }
+.airtable-api-token-list > li { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--at-line); padding:7px 0; }
+.airtable-api-token-list > li > div { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.airtable-api-token-list strong { font-size:11px; }
+.airtable-api-token-list small { color:var(--at-muted); font-size:9px; }
+.airtable-api-token-list code { display:block; max-width:100%; }
+.airtable-api-token-once { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; margin-top:9px; border:1px solid var(--at-accent); border-radius:8px; padding:9px; }
+.airtable-api-token-once strong { grid-column:1/-1; font-size:11px; }
+.airtable-api-token-once input { min-width:0; height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-bg); color:var(--at-text); padding:0 7px; font:10px Consolas,monospace; }
+.airtable-webhook-create { margin-bottom:8px; }
+.airtable-webhook-create > label { flex-basis:calc(50% - 8px); }
+.airtable-delivery-log { border-top:1px solid var(--at-line); padding-top:7px; }
+.airtable-delivery-log h4 { justify-content:space-between; }
+.airtable-delivery-log h4 button { border:0; background:transparent; }
+.airtable-delivery-log article { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; border-bottom:1px solid var(--at-line); padding:6px 0; font-size:10px; }
+.airtable-delivery-log article small { flex:1 1 100%; color:var(--at-muted); }
+@media (max-width:720px) { .airtable-api-docs-body { grid-template-columns:1fr; }.airtable-api-docs-body > section:first-child { grid-column:auto; } }
