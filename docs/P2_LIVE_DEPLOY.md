@@ -1,5 +1,10 @@
 # P2 Live Deployment / الإطلاق الحي
 
+## Local development / التطوير المحلي
+
+- Run `npm run dev` to start both the Vite app and Hono API. Vite proxies `/api` requests to `API_PORT` (default `3000`).
+- `npm run dev:web` starts only the frontend; use it when the API is already running separately or `VITE_API_BASE_URL` points to a reachable API origin.
+
 ## Before launch / قبل الإطلاق
 
 - [ ] Create a production Supabase project, confirm backups, and apply every migration in filename order:

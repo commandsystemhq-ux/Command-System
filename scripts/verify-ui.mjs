@@ -155,7 +155,16 @@ try {
   await diagnosticPage.goto(baseUrl, { waitUntil: 'networkidle' })
   const diagnosticBlankChoice = diagnosticPage.locator('.airtable-blank-choice')
   if (await diagnosticBlankChoice.isVisible().catch(() => false)) await diagnosticBlankChoice.click()
-  await diagnosticPage.locator('.airtable-storage-error').waitFor()
+  const diagnosticAlert = diagnosticPage.locator('.airtable-storage-error')
+  await diagnosticAlert.waitFor()
+  const alertBox = await diagnosticAlert.boundingBox()
+  const headerBox = await diagnosticPage.locator('.airtable-topbar').boundingBox()
+  assert(Boolean(alertBox) && alertBox.width >= 1364 && alertBox.height < 80,
+    `Workspace error banner should be a compact full-width row: ${JSON.stringify(alertBox)}`)
+  assert(Boolean(alertBox) && Boolean(headerBox) && alertBox.y >= headerBox.y + headerBox.height - 1,
+    'Workspace error banner should sit below the top navigation')
+  assert((await diagnosticPage.locator('.airtable-empty-table [role="status"]').innerText()).includes('تعذّر الاتصال'),
+    'Empty state continued to show a loading message after workspace failure')
   let diagnosticCode = await diagnosticPage.locator('.airtable-storage-error code').textContent()
   assert(diagnosticCode === 'AIRTABLE_LOCAL_DATA_INVALID',
     `Workspace load failure did not expose a safe diagnostic code: ${diagnosticCode}`)

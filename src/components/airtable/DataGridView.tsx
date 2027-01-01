@@ -375,12 +375,13 @@ const statusStyles: Record<string, string> = {
   won: 'green', مكتمل: 'green', متأخر: 'amber', active: 'green', نشط: 'green',
 }
 
-export function DataGridView({ system, tables, setTables, baseId = 'base-default', snapshot = null, storeContext, onSnapshotChange }: {
+export function DataGridView({ system, tables, setTables, baseId = 'base-default', snapshot = null, workspaceLoadFailed = false, storeContext, onSnapshotChange }: {
   system: CommandSystem
   tables: string[]
   setTables: Dispatch<SetStateAction<string[]>>
   baseId?: string
   snapshot?: AirtableSnapshot | null
+  workspaceLoadFailed?: boolean
   storeContext: AirtableStoreContext
   onSnapshotChange: Dispatch<SetStateAction<AirtableSnapshot | null>>
 }) {
@@ -1818,7 +1819,9 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         <h2>ابدأ بجدول فارغ</h2>
         <p>أنشئ جدولك الأول. ستبقى البيانات فارغة حتى تضيفها بنفسك.</p>
         {!activeBaseAvailable && <p role="status">
-          {snapshot ? 'تعذّر التحقق من القاعدة الحالية. أعد تحميل مساحة العمل قبل إنشاء جدول.' : 'جارٍ تحميل بيانات القاعدة...'}
+          {workspaceLoadFailed
+            ? 'تعذّر الاتصال بمساحة العمل. أعد المحاولة من التنبيه أعلى الصفحة.'
+            : snapshot ? 'تعذّر التحقق من القاعدة الحالية. أعد تحميل مساحة العمل قبل إنشاء جدول.' : 'جارٍ تحميل بيانات القاعدة...'}
         </p>}
         <button type="button" className="airtable-primary" disabled={!activeBaseAvailable} onClick={addTable}>
           إنشاء جدول

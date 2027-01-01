@@ -519,6 +519,17 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
         </div>
       </header>
 
+      {airtableLoadError && <div className="airtable-storage-error" role="alert">
+        <span>{airtableLoadError}</span>
+        {workspaceLoadErrorCode && <details><summary>رمز التشخيص</summary><code>{workspaceLoadErrorCode}</code></details>}
+        <button type="button" disabled={airtableLoading} onClick={() => {
+          setAirtableLoading(true)
+          setWorkspaceLoadAttempt((attempt) => attempt + 1)
+        }}>
+          <RotateCw size={14} /> {airtableLoading ? 'جارٍ التحقق...' : 'إعادة المحاولة'}
+        </button>
+      </div>}
+
       <div className={assistantOpen ? 'airtable-workspace with-assistant' : 'airtable-workspace'}>
         <div className="airtable-body">
           <div className="airtable-tab-panel" hidden={tab !== 'data'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><DataGridView
@@ -528,6 +539,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             setTables={setTables}
             baseId={activeBaseId}
             snapshot={airtableSnapshot}
+            workspaceLoadFailed={Boolean(airtableLoadError)}
             storeContext={storeContext}
             onSnapshotChange={setAirtableSnapshot}
           /></Suspense></div>
@@ -549,16 +561,6 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             onSnapshotChange={setAirtableSnapshot}
           /></Suspense></div>
         </div>
-        {airtableLoadError && <div className="airtable-storage-error" role="alert">
-          <span>{airtableLoadError}</span>
-          {workspaceLoadErrorCode && <details><summary>رمز التشخيص</summary><code>{workspaceLoadErrorCode}</code></details>}
-          <button type="button" disabled={airtableLoading} onClick={() => {
-            setAirtableLoading(true)
-            setWorkspaceLoadAttempt((attempt) => attempt + 1)
-          }}>
-            <RotateCw size={14} /> {airtableLoading ? 'جارٍ التحقق...' : 'إعادة المحاولة'}
-          </button>
-        </div>}
         {assistantOpen && <Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AssistantDrawer
           onClose={() => setAssistantOpen(false)}
           system={system}
