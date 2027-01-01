@@ -16,6 +16,7 @@ export type FieldEditorOptions = {
   precision?: number
   required?: boolean
   includeTime?: boolean
+  allowMany?: boolean
   ariaLabel?: string
 }
 
@@ -42,6 +43,10 @@ const DATE_OPERATORS = ['يساوي', 'قبل', 'بعد', 'اليوم', 'آخر 
 const LTR_TYPES: ReadonlySet<AirtableFieldType> = new Set([
   'number', 'currency', 'percent', 'date_time', 'duration', 'email', 'phone', 'url',
   'barcode', 'autonumber', 'created_time', 'last_modified_time',
+])
+const READ_ONLY_TYPES: ReadonlySet<AirtableFieldType> = new Set([
+  'formula', 'autonumber', 'created_time', 'created_by', 'last_modified_time',
+  'last_modified_by', 'lookup', 'count', 'rollup',
 ])
 
 function textValue(value: unknown): string {
@@ -102,14 +107,18 @@ function makeBehavior(type: AirtableFieldType): AirtableFieldBehavior {
   const numberType = ['number', 'currency', 'percent', 'rating', 'autonumber', 'count', 'rollup'].includes(type)
   const dateType = ['date_time', 'created_time', 'last_modified_time'].includes(type)
   const booleanType = type === 'checkbox'
-  const computed = ['formula', 'autonumber', 'created_time', 'created_by', 'last_modified_time', 'last_modified_by', 'lookup', 'count', 'rollup'].includes(type)
+  const computed = READ_ONLY_TYPES.has(type)
   const operators = numberType ? NUMBER_OPERATORS : dateType ? DATE_OPERATORS : booleanType ? ['يساوي', 'لا يساوي', ...EMPTY_VALUE_OPERATORS] : TEXT_OPERATORS
   return {
     validate(value, options = {}) {
+      if (value === null || value === undefined || value === '') {
+        if (options.required) return { valid: false, message: 'هذا الحقل مطلوب.' }
+        return { valid: true }
+      }
+      if (computed) return { valid: false, message: 'هذا الحقل محسوب ولا يقبل تعديلاً مباشراً.' }
       if (options.required && (value === null || value === undefined || value === '')) {
         return { valid: false, message: 'هذا الحقل مطلوب.' }
       }
-      if (value === null || value === undefined || value === '') return { valid: true }
       if (numberType && (typeof value !== 'number' || !Number.isFinite(value))) {
         return { valid: false, message: 'أدخل رقماً صالحاً.' }
       }
@@ -128,6 +137,12 @@ function makeBehavior(type: AirtableFieldType): AirtableFieldBehavior {
       }
       if (type === 'multi_select' && (!Array.isArray(value) || value.some((item) => typeof item !== 'string'))) {
         return { valid: false, message: 'اختر قيمة واحدة أو أكثر.' }
+      }
+      if (type === 'linked_record') {
+        const values = Array.isArray(value) ? value : [value]
+        if ((!options.allowMany && values.length > 1) || values.some((item) => typeof item !== 'string')) {
+          return { valid: false, message: 'اختيار السجلات المرتبطة غير صالح.' }
+        }
       }
       if (type === 'phone' && (typeof value !== 'string' || !/^[+()\d\s.-]{3,32}$/.test(value))) {
         return { valid: false, message: 'أدخل رقم هاتف صالحاً.' }
@@ -176,7 +191,7 @@ function makeBehavior(type: AirtableFieldType): AirtableFieldBehavior {
           onChange(parseFieldValue(type, event.target.value, options))
         },
       }
-      if (computed || ['formula', 'autonumber', 'created_by', 'last_modified_by', 'lookup', 'count', 'rollup'].includes(type)) {
+      if (computed) {
         return createElement('output', {
           dir: LTR_TYPES.has(type) ? 'ltr' : undefined,
           className: LTR_TYPES.has(type) ? 'tabular-nums' : undefined,

@@ -1,9 +1,9 @@
 # Command System workspace — Batch 1 progress
 
 **Audit date:** 2026-12-31
-**Active scope:** Batch 1 (Phases 1-3 from `docs/AIRTABLE_SPEC.md`) COMPLETE — explicitly approved by the project owner on 2026-12-31.
+**Active scope:** Batch 2 (Phases 4-5 from `docs/AIRTABLE_SPEC.md`) COMPLETE — explicitly approved by the project owner on 2026-12-31. Batch 1 (Phases 1-3) is complete. Batch 3 remains gated.
 **Preserve:** Existing Hono + Supabase PostgreSQL stack, P0-P4 backend/security behavior, and all existing tests. No Fastify migration.
-**Batch 1 implementation status:** Complete for offline/PGlite and Chromium acceptance. Live Supabase application and verification of migrations 0011 and 0012 remain pending.
+**Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor. Do not start Batch 3 (Phases 6-10).
 
 Phase 0 audit findings below remain the baseline for Batch 1. This covers tracked app, server, trigger, migration, test, config, and documentation sources. Generated dependencies/build outputs (`node_modules`, `dist`) are not treated as source. Pre-existing uncommitted Airtable changes are not assumed shipped.
 
@@ -189,3 +189,11 @@ Acceptance:
 - **Known environment-dependent verification:** Live Supabase persistence has not been tested against a configured project. Apply migrations `202612300011_lockdown_security_definer_rpcs.sql` and `202612310012_airtable_core_engine.sql` in the Supabase SQL Editor, then verify the authenticated API against that project.
 - **Out of scope:** Public form links and `form_submitted` automation, full Interfaces/Automations, granular permissions, and AI are not part of this Batch 1 completion. Existing P2/P4 preview behavior outside the customer workspace was not changed. `tmp-qa/` is generated Chromium output and must not be staged.
 - **Next:** Batch 2+ requires explicit approval; complete the live Supabase migration and persistence check when project credentials/environment are available.
+
+## Batch 2 completion
+
+- **Approved scope:** Phase 4 relations/formulas and Phase 5 additional views only. Batch 3 (Phases 6-10) remains out of scope.
+- **Phase 4 done:** migration 0013, two-way/self linked-record RPC mirroring, stable-ID formula AST, 30 formula functions, dependency graph/cycle detection, lookup/count/rollup registry integration, record picker, and formula field UI autocomplete are implemented.
+- **Phase 5 done:** real-record Kanban, Calendar, Gallery, Timeline, Gantt, hierarchical List, and Map surfaces now exist with missing-field states and persisted view settings. Gallery attachments, Calendar date fields, and Map coordinate parsing use real field values.
+- **Verified:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (49 files, 396 tests), `npm run build`, `git diff --check`, and Playwright Chromium passed at 1366×768 and 1920×1080 in RTL Dark and Light modes.
+- **Pending live verification:** Apply migrations `0011`, `0012`, and `0013` in Supabase SQL Editor and verify live authenticated RPC persistence. PGlite relation, formula, RLS, and undo/redo tests pass locally.

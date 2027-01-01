@@ -25,7 +25,7 @@ const OFFLINE_STORAGE_KEY = 'command-system:airtable:store:v1'
 const HISTORY_STORAGE_PREFIX = 'command-system:airtable:history:v1:'
 const BATCHED_OPERATIONS = new Set<AirtableRpcOperation>([
   'create_at_table', 'update_at_table', 'create_at_field', 'update_at_field',
-  'create_at_record', 'patch_at_record_cells', 'delete_at_record', 'restore_at_record',
+  'create_at_record', 'patch_at_record_cells', 'set_at_record_links', 'delete_at_record', 'restore_at_record',
   'create_at_view', 'update_at_view',
 ])
 const historyEntrySchema = z.object({
@@ -100,6 +100,10 @@ function requiredString(args: Record<string, unknown>, key: string): string {
 function optionalString(args: Record<string, unknown>, key: string, fallback: string): string {
   const value = args[key]
   return typeof value === 'string' ? value : fallback
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function findRow(rows: Record<string, unknown>[], id: string): Record<string, unknown> {
@@ -242,6 +246,62 @@ function applyOfflineOperation(
         row.cells = { ...cells, ...(args.p_patch as Record<string, unknown>) }
         row.updated_at = now
         return String(row.id)
+      }
+      case 'set_at_record_links': {
+        const recordId = requiredString(args, 'p_record_id')
+        const fieldId = requiredString(args, 'p_field_id')
+        const source = findRow(snapshot.records, recordId)
+        const field = findRow(snapshot.fields, fieldId)
+        const sourceTable = findRow(snapshot.tables, String(source.table_id))
+        const options = isRecord(field.options) ? field.options : {}
+        const targetTableId = requiredString(options, 'linkedTableId')
+        const targetTable = findRow(snapshot.tables, targetTableId)
+        if (field.table_id !== source.table_id || field.field_type !== 'linked_record'
+          || targetTable.base_id !== sourceTable.base_id) throw new Error('LINK_TARGET_TABLE_INVALID')
+        const ids = args.p_linked_record_ids
+        if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+          throw new Error('INVALID_LINKED_RECORDS')
+        }
+        const sourceAllowMany = options.allowMany !== false
+        if (!sourceAllowMany && ids.length > 1) throw new Error('LINK_FIELD_SINGLE_VALUE')
+        const targets = ids.map((id) => findRow(snapshot.records, String(id)))
+        if (targets.some((row) => row.table_id !== targetTableId || row.deleted_at != null)) {
+          throw new Error('LINK_TARGET_RECORD_INVALID')
+        }
+        const inverseFieldId = typeof options.inverseFieldId === 'string' ? options.inverseFieldId : ''
+        const inverseField = inverseFieldId ? findRow(snapshot.fields, inverseFieldId) : null
+        const inverseOptions = inverseField && isRecord(inverseField.options) ? inverseField.options : {}
+        if (inverseField && (inverseField.table_id !== targetTableId || inverseField.field_type !== 'linked_record'
+          || inverseOptions.linkedTableId !== source.table_id)) throw new Error('LINK_INVERSE_FIELD_INVALID')
+        const inverseAllowMany = inverseOptions.allowMany !== false
+        const readIds = (row: Record<string, unknown>, relationFieldId: string): string[] => {
+          const cells = isRecord(row.cells) ? row.cells : {}
+          const value = cells[relationFieldId]
+          return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string')
+            : typeof value === 'string' && value ? [value] : []
+        }
+        if (inverseField && !inverseAllowMany && targets.some((row) =>
+          readIds(row, inverseFieldId).some((id) => id !== recordId))) throw new Error('LINK_TARGET_ALREADY_ASSIGNED')
+        const oldIds = readIds(source, fieldId)
+        const sourceValue = sourceAllowMany ? ids : ids[0] ?? null
+        const sourceCells = isRecord(source.cells) ? source.cells : {}
+        source.cells = { ...sourceCells, [fieldId]: sourceValue }
+        source.updated_at = now
+        if (inverseField) {
+          for (const targetId of new Set([...oldIds, ...ids])) {
+            const target = findRow(snapshot.records, targetId)
+            const targetCells = isRecord(target.cells) ? target.cells : {}
+            let inverseIds = readIds(target, inverseFieldId).filter((id) => id !== recordId)
+            if (ids.includes(targetId)) inverseIds = [...inverseIds, recordId]
+            if (!inverseAllowMany && inverseIds.length > 1) throw new Error('LINK_INVERSE_SINGLE_VALUE')
+            target.cells = {
+              ...targetCells,
+              [inverseFieldId]: inverseAllowMany ? inverseIds : inverseIds[0] ?? null,
+            }
+            target.updated_at = now
+          }
+        }
+        return recordId
       }
       case 'delete_at_record':
       case 'restore_at_record': {

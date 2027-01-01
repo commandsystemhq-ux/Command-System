@@ -1,5 +1,11 @@
 # P0-P6 Roadmap
 
+## Active approved scope — Batch 2 (Phases 4-5) COMPLETE
+- [ ] Phase 4: linked records, lookup/count/rollup, safe formula AST, and dependency graph.
+- [ ] Phase 5: persisted Kanban, Calendar, Gallery, Timeline, Gantt, List, and Map views.
+- Preserve P0-P4 backend/security behavior and completed Batch 1.
+- Batch 3 (Phases 6-10) remains gated on explicit approval.
+
 ## Completed approved scope — Batch 1 (Phases 1-3)
 - [x] Phase 1: relational workspace data model, authenticated Hono/RPC API, client store, fractional ordering, and immutable operation log.
 - [x] Phase 2: clean-empty customer grid, field registry, basic fields, anchored field creation, and accessible shell.

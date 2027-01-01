@@ -21,6 +21,7 @@ export const airtableRpcOperations = [
   'delete_at_field',
   'create_at_record',
   'patch_at_record_cells',
+  'set_at_record_links',
   'delete_at_record',
   'restore_at_record',
   'create_at_view',
@@ -75,6 +76,12 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
     p_batch_id: uuid.optional(),
   }).strict(),
   patch_at_record_cells: z.object({ p_record_id: uuid, p_patch: jsonObject, p_batch_id: uuid.optional() }).strict(),
+  set_at_record_links: z.object({
+    p_record_id: uuid,
+    p_field_id: uuid,
+    p_linked_record_ids: z.array(uuid).max(250),
+    p_batch_id: uuid.optional(),
+  }).strict(),
   delete_at_record: z.object({ p_record_id: uuid, p_batch_id: uuid.optional() }).strict(),
   restore_at_record: z.object({ p_record_id: uuid, p_batch_id: uuid.optional() }).strict(),
   create_at_view: z.object({

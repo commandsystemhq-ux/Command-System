@@ -15,6 +15,7 @@ import {
   Heart,
   Image,
   List,
+  MapPin,
   MoreHorizontal,
   Plus,
   Search,
@@ -25,9 +26,18 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { CommandSystem } from '../../lib/app/useCommandSystem'
-import { evaluateRecordFormula } from '../../lib/crm/relationsAndRollups'
 import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
 import { fieldRegistry, type FieldEditorOptions } from '../../lib/airtable/fieldRegistry'
+import { RecordPicker } from './RecordPicker'
+import {
+  evaluateAirtableFormula,
+  formulaErrorMessage,
+  formatAirtableFormula,
+  FORMULA_SIGNATURES,
+  parseAirtableFormula,
+  readFormulaAst,
+} from '../../lib/airtable/formulaEngine'
+import { buildDependencyGraph, dependentFieldIds, findDependencyCycle } from '../../lib/airtable/dependencyGraph'
 import {
   AIRTABLE_FIELD_TYPES,
   COMPUTED_FIELD_TYPES,
@@ -47,11 +57,16 @@ import {
   type AirtableStoreContext,
 } from '../../lib/airtable/store'
 import { rebalanceFractionalIndexes } from '../../lib/airtable/fractionalIndex'
+import {
+  calendarDays as getCalendarDays,
+  missingRequiredViewFields,
+  parseLocationCoordinates,
+} from '../../lib/airtable/viewHelpers'
 
 type Field = AirtableFieldDefinition
 type FieldType = AirtableFieldType
 type Row = Record<string, unknown> & { id: string }
-type ViewType = 'grid' | 'form' | 'calendar' | 'gallery' | 'kanban' | 'timeline' | 'gantt' | 'list'
+type ViewType = 'grid' | 'form' | 'calendar' | 'gallery' | 'kanban' | 'timeline' | 'gantt' | 'list' | 'map'
 type FilterRule = { fieldId: string; operator: string; value: string }
 type FilterGroup = { id: string; logic: 'و' | 'أو'; rules: FilterRule[]; groups: FilterGroup[] }
 type SortRule = { fieldId: string; direction: 'asc' | 'desc' }
@@ -69,6 +84,7 @@ type ViewSnapshot = {
   fieldOrder: string[]
   fieldWidths: Record<string, number>
   summaryByField: Record<string, string>
+  viewSettings: Record<string, string>
 }
 type FieldPopoverPosition = { top: number; left: number; maxHeight: number }
 type GridRenderItem =
@@ -85,10 +101,17 @@ const VIEW_TYPES: ReadonlyArray<{ id: ViewType; label: string; icon: LucideIcon 
   { id: 'timeline', label: 'الجدول الزمني', icon: ArrowLeftRight },
   { id: 'gantt', label: 'مخطط جانت', icon: BarChart3 },
   { id: 'list', label: 'قائمة هرمية', icon: List },
+  { id: 'map', label: 'خريطة', icon: MapPin },
 ]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function containsFieldReference(value: unknown, fieldId: string): boolean {
+  if (value === fieldId) return true
+  if (Array.isArray(value)) return value.some((item) => containsFieldReference(item, fieldId))
+  return isRecord(value) && Object.values(value).some((item) => containsFieldReference(item, fieldId))
 }
 
 function stringValue(value: unknown, fallback = ''): string {
@@ -153,6 +176,9 @@ function readViewSnapshot(value: unknown, fields: Field[]): ViewSnapshot | null 
   const summaryByField = isRecord(value.summaryByField)
     ? Object.fromEntries(Object.entries(value.summaryByField).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
     : {}
+  const viewSettings = isRecord(value.viewSettings)
+    ? Object.fromEntries(Object.entries(value.viewSettings).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : {}
   const hiddenFieldIds = Array.isArray(value.hiddenFieldIds)
     ? value.hiddenFieldIds.filter((item): item is string => typeof item === 'string')
     : Array.isArray(value.hiddenFields) ? value.hiddenFields.filter((item): item is string => typeof item === 'string') : []
@@ -184,6 +210,7 @@ function readViewSnapshot(value: unknown, fields: Field[]): ViewSnapshot | null 
     fieldOrder,
     fieldWidths,
     summaryByField,
+    viewSettings,
   }
 }
 
@@ -412,6 +439,9 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [viewsOpen, setViewsOpen] = useState(true)
   const [viewType, setViewType] = useState<ViewType>('grid')
   const [calendarMonthOffset, setCalendarMonthOffset] = useState(0)
+  const [calendarMode, setCalendarMode] = useState<'month' | 'week'>('month')
+  const [calendarToday] = useState(() => new Date())
+  const [viewSettings, setViewSettings] = useState<Record<string, string>>({})
   const [draggedKanbanRow, setDraggedKanbanRow] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [density, setDensity] = useState<'مضغوط' | 'متوسط' | 'واسع' | 'كبير جداً'>('متوسط')
@@ -683,6 +713,68 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       } : current)
     }
   }
+  const refreshSnapshot = async () => {
+    const next = await loadAirtableSnapshot(storeContext)
+    onSnapshotChange(next)
+    setRowsByTable(remoteRows(next, baseId))
+    const nextFields = remoteFields(next, baseId, activeTable)
+    if (nextFields) setFields(nextFields)
+  }
+  const updateLinkedRecords = async (rowId: string, field: Field, linkedRecordIds: string[]) => {
+    try {
+      await executeAirtableOperation(storeContext, 'set_at_record_links', {
+        p_record_id: rowId,
+        p_field_id: field.id,
+        p_linked_record_ids: linkedRecordIds,
+      }, baseId)
+      setExpandedRow((current) => current?.id === rowId
+        ? { ...current, [field.id]: field.options?.allowMany === false || field.options?.cardinality === 'one'
+          ? linkedRecordIds[0] ?? null : linkedRecordIds }
+        : current)
+      await refreshSnapshot()
+      setImportError('')
+    } catch {
+      setImportError('تعذّر تحديث السجلات المرتبطة. تحقّق من الاتصال والحقول المحددة.')
+    }
+  }
+  const createLinkedRecord = async (tableId: string): Promise<{ id: string; label: string } | null> => {
+    try {
+      const recordId = await executeAirtableOperation(storeContext, 'create_at_record', {
+        p_table_id: tableId,
+        p_cells: {},
+        p_position: 'a0',
+      }, baseId)
+      await refreshSnapshot()
+      return { id: recordId, label: 'سجل جديد' }
+    } catch {
+      setImportError('تعذّر إنشاء السجل المرتبط.')
+      return null
+    }
+  }
+  const deleteField = async (field: Field) => {
+    const graph = buildDependencyGraph(fields)
+    const dependents = dependentFieldIds(graph, [field.id])
+    const dependentNames = fields.filter((item) => dependents.has(item.id)).map((item) => item.name)
+    const viewNames = (snapshot?.views ?? [])
+      .filter((view) => view.table_id === activeTableId && containsFieldReference(view.config, field.id))
+      .map((view) => stringValue(view.name, 'عرض محفوظ'))
+    const affected = [...dependentNames, ...viewNames]
+    const confirmation = affected.length
+      ? `يعتمد على هذا الحقل: ${[...new Set(affected)].join('، ')}. قد تتوقف هذه العناصر. هل تريد حذف الحقل؟`
+      : `حذف الحقل «${field.name}»؟ تبقى بيانات الصفوف محفوظة لكن لن يظهر هذا الحقل.`
+    if (!window.confirm(confirmation)) return
+    try {
+      await executeAirtableOperation(storeContext, 'delete_at_field', { p_field_id: field.id }, baseId)
+      setFields((current) => current.filter((item) => item.id !== field.id))
+      onSnapshotChange((current) => current ? {
+        ...current,
+        fields: current.fields.filter((item) => item.id !== field.id),
+      } : current)
+      setToolbarMenu(null)
+    } catch {
+      setFieldError('تعذّر حذف الحقل. تحقّق من الاتصال ثم أعد المحاولة.')
+    }
+  }
   const allocateAutoNumber = (fieldId: string) => {
     const counterKey = `command-system:airtable:autonumber:v1:${encodeURIComponent(baseId)}:${encodeURIComponent(activeTable)}:${encodeURIComponent(fieldId)}`
     let lastValue = 0
@@ -708,7 +800,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     const defaults = Object.fromEntries(fields
       .filter((field) => field.defaultValue !== undefined && !COMPUTED_FIELD_TYPES.has(field.type))
       .map((field) => [field.id, field.defaultValue]))
-    const cells = { ...defaults, ...numbers, ...automatic, ...(date ? { date } : {}) }
+    const dateFieldId = viewSettings.dateFieldId
+      ? viewSettings.dateFieldId
+      : fields.find((field) => field.type === 'date_time')?.id
+    const cells = { ...defaults, ...numbers, ...automatic, ...(date && dateFieldId ? { [dateFieldId]: date } : {}) }
     try {
       const recordId = activeTableId
         ? await executeAirtableOperation(storeContext, 'create_at_record', {
@@ -767,7 +862,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setEditingFieldId(field.id)
     setNewFieldName(field.name)
     setNewFieldType(field.type)
-    setNewFormula(field.formula ?? '')
+    const formulaAst = readFormulaAst(field.options?.formulaAst)
+    setNewFormula(formulaAst
+      ? formatAirtableFormula(formulaAst, fields.map(({ id, name }) => ({ id, name })))
+      : field.formula ?? '')
     setNewFieldDescription(field.description ?? '')
     setNewFieldOptions(field.options ?? {})
     setNewFieldDefaultValue(field.defaultValue === null || field.defaultValue === undefined ? '' : String(field.defaultValue))
@@ -802,11 +900,19 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const addField = async () => {
     const name = newFieldName.trim()
     if (!name) return
+    const id = crypto.randomUUID()
     const choices = String(newFieldOptions.choices ?? '').split(',').map((choice) => choice.trim()).filter(Boolean)
     const behaviorOptions = {
       choices,
       currency: String(newFieldOptions.currency ?? 'SAR'),
       precision: Number(newFieldOptions.precision ?? 2),
+    }
+    const optionsToSave = { ...newFieldOptions }
+    if (newFieldType === 'linked_record') {
+      optionsToSave.linkedTableId = typeof newFieldOptions.linkedTableId === 'string'
+        ? newFieldOptions.linkedTableId
+        : typeof activeTableId === 'string' ? activeTableId : ''
+      optionsToSave.allowMany = newFieldOptions.cardinality !== 'one'
     }
     const defaultValue = newFieldDefaultValue.trim()
       ? fieldRegistry[newFieldType].parse(newFieldDefaultValue, behaviorOptions)
@@ -816,18 +922,32 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setFieldError(defaultValidation.message ?? 'القيمة الافتراضية غير صالحة.')
       return
     }
+    let formulaAst: ReturnType<typeof parseAirtableFormula> | undefined
     if (newFieldType === 'formula') {
       try {
-        evaluateRecordFormula({
-          record: { id: rows[0]?.id ?? 'formula-preview', organizationId: '', data: rows[0] ?? {} },
-          formula: newFormula,
-        })
-      } catch {
-        setFieldError('المعادلة غير صالحة. استخدم تعبيرًا مدعومًا مثل SUM(amount, 1).')
+        formulaAst = parseAirtableFormula(newFormula, fields.map(({ id: fieldId, name: fieldName }) => ({ id: fieldId, name: fieldName })))
+        const candidateId = editingFieldId ?? id
+        const candidate: Field = {
+          id: candidateId,
+          name: editingFieldId ? fields.find((field) => field.id === editingFieldId)?.name ?? name : name,
+          type: 'formula',
+          width: 150,
+          options: { ...optionsToSave, formulaAst },
+        }
+        const graph = buildDependencyGraph([
+          ...fields.filter((field) => field.id !== candidateId),
+          candidate,
+        ])
+        const cycle = findDependencyCycle(graph)
+        if (cycle) {
+          setFieldError(`توجد حلقة اعتماد بين الحقول: ${cycle.map((fieldId) => fields.find((field) => field.id === fieldId)?.name ?? name).join(' ← ')}`)
+          return
+        }
+      } catch (error) {
+        setFieldError(formulaErrorMessage(error))
         return
       }
     }
-    const id = crypto.randomUUID()
     const editingPrimary = editingFieldId === fields[0]?.id
     if ((fields.length === 0 || editingPrimary) && !PRIMARY_FIELD_TYPES.has(newFieldType)) {
       setFieldError('يجب أن يكون الحقل الأول من الأنواع الأساسية المسموح بها.')
@@ -835,6 +955,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     }
     if (['lookup', 'count', 'rollup'].includes(newFieldType) && !newFieldOptions.linkedFieldId) {
       setFieldError('اختر أولاً حقل ربط من نوع «ربط سجل».')
+      return
+    }
+    if (newFieldType === 'linked_record' && !optionsToSave.linkedTableId) {
+      setFieldError('اختر الجدول المرتبط قبل إنشاء الحقل.')
       return
     }
     if (editingFieldId) {
@@ -861,7 +985,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           p_name: name,
           p_description: newFieldDescription.trim() || null,
           p_field_type: newFieldType,
-          p_options: { ...newFieldOptions, width: currentField?.width ?? 150, ...(newFormula ? { formula: newFormula } : {}) },
+          p_options: { ...optionsToSave, width: currentField?.width ?? 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
           p_default_value: defaultValue,
           p_is_primary: fields[0]?.id === editingFieldId,
           p_position: rebalanceFractionalIndexes(fields.length + 1)[fields.findIndex((field) => field.id === editingFieldId)] ?? 'a0',
@@ -894,14 +1018,14 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           type: newFieldType,
           ...(newFormula ? { formula: newFormula } : { formula: undefined }),
           ...(newFieldDescription.trim() ? { description: newFieldDescription.trim() } : { description: undefined }),
-          options: newFieldOptions,
+          options: { ...optionsToSave, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
           defaultValue,
         } : field))
         onSnapshotChange((current) => current ? {
           ...current,
           fields: current.fields.map((field) => field.id === editingFieldId ? {
             ...field, name, description: newFieldDescription.trim() || null, field_type: newFieldType,
-            options: { ...newFieldOptions, width: currentField?.width ?? 150, ...(newFormula ? { formula: newFormula } : {}) },
+            options: { ...optionsToSave, width: currentField?.width ?? 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
             default_value: defaultValue,
           } : field),
         } : current)
@@ -914,19 +1038,56 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       return
     }
     const position = rebalanceFractionalIndexes(fields.length + 1).at(-1) ?? 'a0'
+    const batchId = newFieldType === 'linked_record' && Boolean(newFieldOptions.mirror) ? crypto.randomUUID() : undefined
     let fieldId: string = id
+    let inverseField: Field | null = null
     try {
       if (activeTableId) {
         fieldId = await executeAirtableOperation(storeContext, 'create_at_field', {
           p_table_id: activeTableId,
           p_name: name,
           p_field_type: newFieldType,
-          p_options: { ...newFieldOptions, width: 150, ...(newFormula ? { formula: newFormula } : {}) },
+          p_options: { ...optionsToSave, width: 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
           p_default_value: defaultValue,
           p_is_primary: fields.length === 0,
           p_position: position,
           p_description: newFieldDescription.trim() || null,
+          ...(batchId ? { p_batch_id: batchId } : {}),
         }, baseId)
+        const targetTableId = stringValue(optionsToSave.linkedTableId)
+        if (batchId && targetTableId) {
+          const inverseFieldId = await executeAirtableOperation(storeContext, 'create_at_field', {
+            p_table_id: targetTableId,
+            p_name: `${activeTable} المرتبط`,
+            p_field_type: 'linked_record',
+            p_options: { linkedTableId: activeTableId, inverseFieldId: fieldId, allowMany: true, width: 150 },
+            p_default_value: null,
+            p_is_primary: false,
+            p_position: 'a0',
+            p_description: null,
+            p_batch_id: batchId,
+          }, baseId)
+          const linkedOptions = { ...optionsToSave, inverseFieldId, width: 150 }
+          await executeAirtableOperation(storeContext, 'update_at_field', {
+            p_field_id: fieldId,
+            p_name: name,
+            p_description: newFieldDescription.trim() || null,
+            p_field_type: 'linked_record',
+            p_options: linkedOptions,
+            p_default_value: null,
+            p_is_primary: false,
+            p_position: position,
+            p_batch_id: batchId,
+          }, baseId)
+          optionsToSave.inverseFieldId = inverseFieldId
+          inverseField = {
+            id: inverseFieldId,
+            name: `${activeTable} المرتبط`,
+            type: 'linked_record',
+            width: 150,
+            options: { linkedTableId: activeTableId, inverseFieldId: fieldId, allowMany: true },
+          }
+        }
       }
     } catch {
       setFieldError('تعذّر إنشاء الحقل. تحقّق من الاتصال ثم أعد المحاولة.')
@@ -936,19 +1097,32 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       id: fieldId, name, type: newFieldType, width: 150,
       ...(newFormula ? { formula: newFormula } : {}),
       ...(newFieldDescription.trim() ? { description: newFieldDescription.trim() } : {}),
-      ...(Object.keys(newFieldOptions).length ? { options: newFieldOptions } : {}),
+      ...(Object.keys(optionsToSave).length || formulaAst ? { options: { ...optionsToSave, ...(newFormula ? { formula: newFormula, formulaAst } : {}) } } : {}),
       ...(defaultValue !== null ? { defaultValue } : {}),
     }
-    setFields((current) => [...current, addedField])
+    setFields((current) => [...current, addedField, ...(inverseField ? [inverseField] : [])])
     onSnapshotChange((current) => current && activeTableId ? {
       ...current,
       fields: [...current.fields, {
         id: fieldId, organization_id: storeContext.organizationId ?? 'offline', table_id: activeTableId,
         name, field_type: newFieldType, description: newFieldDescription.trim() || null,
-        options: { ...newFieldOptions, width: 150, ...(newFormula ? { formula: newFormula } : {}) },
+        options: { ...optionsToSave, width: 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
         default_value: defaultValue, is_primary: fields.length === 0, position, created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      }],
+      }, ...(inverseField ? [{
+        id: inverseField.id,
+        organization_id: storeContext.organizationId ?? 'offline',
+        table_id: stringValue(optionsToSave.linkedTableId),
+        name: inverseField.name,
+        field_type: 'linked_record',
+        description: null,
+        options: inverseField.options ?? {},
+        default_value: null,
+        is_primary: false,
+        position: 'a0',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }] : [])],
     } : current)
     if (newFieldType === 'autonumber') {
       try {
@@ -1135,6 +1309,8 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setDensity(target.density)
     setPinnedFields(new Set(target.pinnedFields))
     setSummary(target.summaryByField)
+    setViewSettings(target.viewSettings)
+    setCalendarMode(target.viewSettings.calendarMode === 'week' ? 'week' : 'month')
     setFields((current) => {
       const order = new Map(target.fieldOrder.map((id, index) => [id, index]))
       return current
@@ -1157,7 +1333,8 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     fieldOrder: fields.map((field) => field.id),
     fieldWidths: Object.fromEntries(fields.map((field) => [field.id, field.width])),
     summaryByField: summary,
-  }), [density, fields, filterGroups, filterLogic, filterRules, groupField, groupFields, hiddenFields, pinnedFields, rowColor, sortRules, summary])
+    viewSettings,
+  }), [density, fields, filterGroups, filterLogic, filterRules, groupField, groupFields, hiddenFields, pinnedFields, rowColor, sortRules, summary, viewSettings])
 
   const viewConfigFor = useCallback((value: ViewSnapshot) => ({
     filters: {
@@ -1174,6 +1351,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     rowHeight: value.density,
     frozenFieldIds: value.pinnedFields,
     summaryByField: value.summaryByField,
+    viewSettings: value.viewSettings,
   }), [])
 
   useEffect(() => {
@@ -1209,6 +1387,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setDensity('متوسط')
       setPinnedFields(new Set([fields[0]?.id ?? 'name']))
       setSummary({})
+      setViewSettings({})
     }
   }, [activeTableId, applyViewSnapshot, baseId, fields, snapshot, viewConfigFor, viewType])
 
@@ -1230,6 +1409,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setDensity('متوسط')
       setPinnedFields(new Set([fields[0]?.id ?? 'name']))
       setSummary({})
+      setViewSettings({})
     }
     setViewType(next)
     setViewMenu(false)
@@ -1398,7 +1578,18 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     const value = row[field.id]
     const options = field.options ?? {}
     const linkedFieldId = typeof options.linkedFieldId === 'string' ? options.linkedFieldId : ''
-    const linkedTable = typeof options.linkedTable === 'string' ? options.linkedTable : activeTable
+    const linkedTableRef = stringValue(options.linkedTableId, stringValue(options.linkedTable))
+    const linkedTableEntity = snapshot?.tables.find((table) => table.base_id === baseId
+      && (table.id === linkedTableRef || table.name === linkedTableRef))
+    const linkedTable = stringValue(linkedTableEntity?.name, activeTable)
+    const linkedTableId = stringValue(linkedTableEntity?.id)
+    const linkedTargetFields = snapshot?.fields.filter((item) => item.table_id === linkedTableId) ?? []
+    const linkedPrimaryFieldId = stringValue(linkedTargetFields.find((item) => item.is_primary)?.id, stringValue(linkedTargetFields[0]?.id))
+    const linkedRecordItems = (rowsByTable[linkedTable] ?? []).map((item) => ({
+      id: item.id,
+      label: String(item[linkedPrimaryFieldId] ?? item.name ?? 'سجل بدون اسم'),
+      detail: item.id,
+    }))
     const relationFieldId = field.type === 'linked_record' ? field.id : linkedFieldId
     const linkedIds = Array.isArray(row[relationFieldId])
       ? (row[relationFieldId] as unknown[]).map(String)
@@ -1448,10 +1639,19 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       if (action === 'url' && safeWebUrl(options.url)) window.open(safeWebUrl(options.url) ?? '', '_blank', 'noopener,noreferrer')
       else setExpandedRow(row)
     }}>{typeof options.label === 'string' ? options.label : 'فتح'}</button>
-    if (field.type === 'linked_record') return <span className="airtable-tag-list">{linkedRows.map((item) => <i key={item.id}>{String(item.name ?? item.id)}</i>)}</span>
+    if (field.type === 'linked_record') return <RecordPicker
+      label={field.name}
+      selectedIds={linkedIds}
+      items={linkedRecordItems}
+      allowMany={options.allowMany !== false && options.cardinality !== 'one'}
+      onChange={(ids) => void updateLinkedRecords(row.id, field, ids)}
+      onCreate={linkedTableId ? () => createLinkedRecord(linkedTableId) : null}
+    />
     if (field.type === 'lookup') {
       const lookupFieldId = typeof options.lookupFieldId === 'string' ? options.lookupFieldId : ''
-      return <span>{linkedRows.map((item) => String(item[lookupFieldId] ?? '')).filter(Boolean).join('، ') || '—'}</span>
+      const values = linkedRows.map((item) => item[lookupFieldId]).filter((item) => item !== null && item !== undefined && item !== '')
+      const separator = typeof options.separator === 'string' ? options.separator : '، '
+      return <span>{values.map(String).join(separator) || '—'}</span>
     }
     if (field.type === 'count') return <span>{linkedRows.length}</span>
     if (field.type === 'rollup') {
@@ -1462,7 +1662,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         : operation === 'AVG' ? values.reduce((sum, number) => sum + number, 0) / (values.length || 1)
           : operation === 'MIN' ? Math.min(...values)
             : operation === 'MAX' ? Math.max(...values)
-              : operation === 'CONCAT' ? linkedRows.map((item) => String(item[rollupFieldId] ?? '')).join(', ')
+              : operation === 'ARRAYJOIN' ? linkedRows.map((item) => String(item[rollupFieldId] ?? '')).filter(Boolean).join(stringValue(options.separator, ', '))
                 : values.reduce((sum, number) => sum + number, 0)
       return <span className="airtable-ltr" dir="ltr">{values.length || operation === 'COUNT' ? String(result) : '—'}</span>
     }
@@ -1470,25 +1670,56 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     if (field.type === 'long_text') return <span>{String(value ?? '')}</span>
     if (field.type === 'formula') {
       try {
-        const result = evaluateRecordFormula({
-          record: { id: row.id, organizationId: 'demo', data: row },
-          formula: field.formula ?? '',
-        })
+        const ast = readFormulaAst(field.options?.formulaAst)
+          ?? parseAirtableFormula(field.formula ?? '', fields.map(({ id, name }) => ({ id, name })))
+        const result = evaluateAirtableFormula(ast, { fields: row, recordId: row.id })
         return <span className="airtable-ltr" dir={typeof result === 'number' ? 'ltr' : undefined}>{String(result ?? '—')}</span>
-      } catch {
-        return <span className="airtable-formula-error">معادلة غير صالحة</span>
+      } catch (error) {
+        return <span className="airtable-formula-error" title={formulaErrorMessage(error)}>{formulaErrorMessage(error)}</span>
       }
     }
     return <span>{String(value ?? '')}</span>
   }
 
-  const calendarMonth = new Date(2027, calendarMonthOffset, 1)
-  const firstCalendarDay = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1 - calendarMonth.getDay())
-  const calendarDays = Array.from({ length: 42 }, (_, index) => {
-    const day = new Date(firstCalendarDay)
-    day.setDate(firstCalendarDay.getDate() + index)
-    return day
-  })
+  const calendarMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth() + calendarMonthOffset, 1)
+  const calendarDays = getCalendarDays(
+    calendarMonth.getFullYear(),
+    calendarMonth.getMonth(),
+    calendarMode,
+    calendarToday,
+  )
+  const missingViewFields = viewType === 'grid' || viewType === 'form'
+    ? []
+    : missingRequiredViewFields(viewType, fields)
+  const createMissingViewField = async (missing: typeof missingViewFields[number]) => {
+    if (!activeTableId) return
+    try {
+      const fieldId = await executeAirtableOperation(storeContext, 'create_at_field', {
+        p_table_id: activeTableId,
+        p_name: missing.label,
+        p_field_type: missing.type,
+        p_options: missing.type === 'single_select' ? { choices: 'جديد,قيد التنفيذ,مكتمل' } : {},
+        p_default_value: null,
+        p_is_primary: false,
+        p_position: 'a0',
+      }, baseId)
+      setFields((current) => [...current, {
+        id: fieldId,
+        name: missing.label,
+        type: missing.type,
+        width: 160,
+        options: missing.type === 'single_select' ? { choices: 'جديد,قيد التنفيذ,مكتمل' } : {},
+      }])
+      setViewSettings((current) => ({
+        ...current,
+        [missing.key]: fieldId,
+        calendarMode: viewType === 'calendar' ? calendarMode : current.calendarMode ?? 'month',
+      }))
+      await refreshSnapshot()
+    } catch {
+      setImportError('تعذّر إنشاء الحقل المطلوب للعرض.')
+    }
+  }
   const kanbanStatusField = fields.find((field) => field.type === 'single_select')?.id ?? 'status'
   const kanbanStatuses = String(fields.find((field) => field.id === kanbanStatusField)?.options?.choices ?? 'جديد,مؤهل,محجوز,مكتمل').split(',').map((status) => status.trim()).filter(Boolean)
   const hierarchyField = fields.find((field) => field.type === 'linked_record' && field.options?.linkedTable === activeTable)
@@ -1714,6 +1945,15 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               <button type="button" onClick={() => setSelected(new Set())}>إلغاء التحديد</button>
             </div>
           )}
+          {missingViewFields.length > 0 && viewType !== 'grid' && viewType !== 'form' && (
+            <div className="airtable-view-empty" role="status">
+              <strong>أكمل إعداد هذا العرض</strong>
+              <p>{missingViewFields.map((missing) => missing.label).join('، ')}</p>
+              <button type="button" className="airtable-primary" onClick={() => void createMissingViewField(missingViewFields[0]!)}>
+                إنشاء الحقل المطلوب
+              </button>
+            </div>
+          )}
 
           {viewType === 'grid' && (
             <>
@@ -1769,7 +2009,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           setRows((current) => current.map((row) => ({ ...row, [duplicate.id]: row[field.id] ?? '' })))
                           setToolbarMenu(null)
                         }}>تكرار الحقل</button>
-                        <button type="button" disabled={field.id === fields[0]?.id} title={field.id === fields[0]?.id ? 'لا يمكن حذف الحقل الأساسي' : undefined} onClick={() => { setFields((current) => current.filter((item) => item.id !== field.id)); setToolbarMenu(null) }}>حذف الحقل</button>
+                        <button type="button" disabled={field.id === fields[0]?.id} title={field.id === fields[0]?.id ? 'لا يمكن حذف الحقل الأساسي' : undefined} onClick={() => void deleteField(field)}>حذف الحقل</button>
                       </div>}
                       <button type="button" className="airtable-column-resize" aria-label={`تغيير عرض ${field.name}`} onPointerDown={(event) => {
                         event.preventDefault()
@@ -1839,9 +2079,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                               <option value="">تعيين مستخدم</option><option>أنت</option><option>فريق المبيعات</option><option>مدير الحساب</option>
                             </select>
                           ) : field.type === 'linked_record' ? (
-                            <select className="airtable-inline-select" aria-label={`${field.name} ${rowIndex + 1}`} multiple={field.options?.cardinality !== 'one'} value={field.options?.cardinality === 'one' ? String(row[field.id] ?? '') : Array.isArray(row[field.id]) ? (row[field.id] as unknown[]).map(String) : row[field.id] ? [String(row[field.id])] : []} onChange={(event) => updateRow(row.id, field.id, field.options?.cardinality === 'one' ? event.target.value : Array.from(event.target.selectedOptions, (option) => option.value))}>
-                              {(rowsByTable[String(field.options?.linkedTable ?? activeTable)] ?? []).filter((related) => related.id !== row.id).map((related) => <option key={related.id} value={related.id}>{String(related.name ?? related.id)}</option>)}
-                            </select>
+                            renderCell(row, field)
                           ) : renderCell(row, field)}
                         </div>
                       ))}
@@ -1875,7 +2113,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             </>
           )}
 
-          {viewType === 'kanban' && (
+          {viewType === 'kanban' && missingViewFields.length === 0 && (
             <div className="airtable-kanban">
               {kanbanStatuses.map((status) => {
                 const statusRows = visibleRows.filter((row) => String(row[kanbanStatusField] ?? '') === status)
@@ -1895,16 +2133,21 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               })}
             </div>
           )}
-          {viewType === 'calendar' && (
+          {viewType === 'calendar' && missingViewFields.length === 0 && (
             <div className="airtable-calendar">
-              <header><button type="button" aria-label="الشهر السابق" onClick={() => setCalendarMonthOffset((offset) => offset - 1)}>‹</button><strong>{new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric' }).format(calendarMonth)}</strong><button type="button" onClick={() => {
-                const now = new Date()
-                setCalendarMonthOffset((now.getFullYear() - 2027) * 12 + now.getMonth())
-              }}>اليوم</button><button type="button" aria-label="الشهر التالي" onClick={() => setCalendarMonthOffset((offset) => offset + 1)}><ChevronRight size={14} /></button></header>
+              <header>
+                <button type="button" aria-label="الفترة السابقة" onClick={() => setCalendarMonthOffset((offset) => offset + (calendarMode === 'week' ? 0 : -1))}><ChevronRight size={14} /></button>
+                <strong>{new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric' }).format(calendarMonth)}</strong>
+                <button type="button" onClick={() => setCalendarMonthOffset(0)}>اليوم</button>
+                <button type="button" aria-label="الفترة التالية" onClick={() => setCalendarMonthOffset((offset) => offset + (calendarMode === 'week' ? 0 : 1))}><ChevronRight size={14} /></button>
+                <button type="button" className={calendarMode === 'month' ? 'active' : ''} onClick={() => { setCalendarMode('month'); setViewSettings((current) => ({ ...current, calendarMode: 'month' })) }}>شهر</button>
+                <button type="button" className={calendarMode === 'week' ? 'active' : ''} onClick={() => { setCalendarMode('week'); setViewSettings((current) => ({ ...current, calendarMode: 'week' })) }}>أسبوع</button>
+              </header>
               <div className="airtable-calendar-grid">
                 {calendarDays.map((date) => {
                   const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-                  const events = visibleRows.filter((row) => String(row.date ?? '').slice(0, 10) === dateKey)
+                  const dateFieldId = viewSettings.dateFieldId ?? fields.find((field) => field.type === 'date_time')?.id
+                  const events = visibleRows.filter((row) => dateFieldId ? String(row[dateFieldId] ?? '').slice(0, 10) === dateKey : false)
                   return <div key={dateKey} className={date.getMonth() === calendarMonth.getMonth() ? undefined : 'outside-month'}>
                     <button type="button" className="airtable-calendar-day" onClick={() => addRow(dateKey)}>{date.getDate()}</button>
                     {events.map((row) => <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>{String(row.name)}</button>)}
@@ -1913,22 +2156,64 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               </div>
             </div>
           )}
-          {viewType === 'gallery' && <div className="airtable-gallery">{visibleRows.map((row) => (
-            <button type="button" key={row.id} onClick={() => setExpandedRow(row)}><div className="airtable-gallery-cover" /><strong>{String(row.name)}</strong><span>{String(row.city)} · {String(row.phone)}</span><span className={`airtable-status-pill ${statusStyles[String(row.status)] ?? 'blue'}`}>{String(row.status)}</span></button>
+          {viewType === 'gallery' && missingViewFields.length === 0 && <div className="airtable-gallery">{visibleRows.map((row) => (
+            (() => {
+              const coverField = fields.find((field) => field.type === 'attachment')
+              const cover = coverField ? String(row[coverField.id] ?? '') : ''
+              return <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>
+                {cover ? <img className="airtable-gallery-cover" src={safeWebUrl(cover) ?? undefined} alt="" /> : <div className="airtable-gallery-cover" />}
+                <strong>{String(row.name ?? 'سجل')}</strong>
+                {visibleFields.filter((field) => !['attachment'].includes(field.type)).slice(0, 3).map((field) =>
+                  <span key={field.id}>{String(row[field.id] ?? '')}</span>)}
+              </button>
+            })()
           ))}</div>}
-          {viewType === 'timeline' && <div className="airtable-timeline">{visibleRows.map((row) => <div key={row.id}><span>{String(row.date)}</span><button type="button" onClick={() => setExpandedRow(row)}>{String(row.name)}<i /></button></div>)}</div>}
-          {viewType === 'gantt' && <div className="airtable-gantt">
+          {viewType === 'timeline' && missingViewFields.length === 0 && <div className="airtable-timeline">{visibleRows.map((row) => <div key={row.id}><span>{String(row.date)}</span><button type="button" onClick={() => setExpandedRow(row)}>{String(row.name)}<i /></button></div>)}</div>}
+          {viewType === 'gantt' && missingViewFields.length === 0 && <div className="airtable-gantt">
             <header><strong>السجل</strong><span>الجدول الزمني للمراحل</span></header>
             {visibleRows.map((row, index) => <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>
               <span>{String(row.name ?? `سجل ${index + 1}`)}</span><i style={{ insetInlineStart: `${index * 8}%`, width: `${Math.max(12, 42 - index * 3)}%` }} /><small>{String(row.date ?? '')}</small>
             </button>)}
           </div>}
-          {viewType === 'list' && <div className="airtable-hierarchy-list">
+          {viewType === 'list' && missingViewFields.length === 0 && <div className="airtable-hierarchy-list">
             <header><strong>القائمة الهرمية</strong><button type="button" onClick={() => void addRow()}><Plus size={14} /> إضافة سجل رئيسي</button></header>
             {(visibleRows.filter((row) => parentIds(row).length === 0).length
               ? visibleRows.filter((row) => parentIds(row).length === 0)
               : visibleRows).map((row) => renderHierarchyRow(row, 0, new Set()))}
           </div>}
+          {viewType === 'map' && missingViewFields.length === 0 && (
+            <div className="airtable-map">
+              {(() => {
+                const locationField = fields.find((field) => field.type === 'single_line_text' && /موقع|مدينة|location|city/i.test(field.name))
+                  ?? fields.find((field) => field.type === 'single_line_text')
+                const located = visibleRows.flatMap((row) => {
+                  if (!locationField) return []
+                  const coordinates = parseLocationCoordinates(row[locationField.id])
+                  return coordinates ? [{ row, coordinates }] : []
+                })
+                return located.length ? <>
+                  <div className="airtable-map-canvas" aria-label="خريطة السجلات">
+                    {located.map(({ row, coordinates }, index) => (
+                      <button type="button" key={row.id} onClick={() => setExpandedRow(row)}
+                        style={{ left: `${50 + ((coordinates.longitude + 180) / 360 - 0.5) * 70}%`, top: `${50 - ((coordinates.latitude + 90) / 180 - 0.5) * 70}%` }}>
+                        {String(row.name ?? `سجل ${index + 1}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <aside>
+                    {located.map(({ row }) => <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>
+                      <strong>{String(row.name ?? 'سجل')}</strong>
+                      <small>{String(row[locationField?.id ?? ''] ?? '')}</small>
+                    </button>)}
+                  </aside>
+                </> : <div className="airtable-view-empty" role="status">
+                  <MapPin size={22} aria-hidden="true" />
+                  <strong>لا توجد مواقع على الخريطة</strong>
+                  <p>أضف إحداثيات بصيغة «خط عرض، خط طول» في حقل الموقع.</p>
+                </div>
+              })()}
+            </div>
+          )}
           {viewType === 'form' && <div className="airtable-view-form">
             <h2>نموذج {activeTable}</h2><p>أدخل البيانات لإضافة سجل جديد إلى هذا الجدول.</p>
             {fields.filter((field) => !COMPUTED_FIELD_TYPES.has(field.type)).map((field) => <label key={field.id}>{field.name}<input aria-label={field.name} dir={['phone', 'email', 'url', 'currency', 'number'].includes(field.type) ? 'ltr' : undefined} onChange={(event) => setFormValues((current) => ({ ...current, [field.id]: event.target.value }))} /></label>)}
@@ -1959,7 +2244,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                 : newFieldType === 'single_select' ? <select value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)}><option value="">بدون قيمة افتراضية</option>{String(newFieldOptions.choices ?? '').split(',').map((choice) => choice.trim()).filter(Boolean).map((choice) => <option key={choice}>{choice}</option>)}</select>
                   : <input type={['number', 'currency', 'percent'].includes(newFieldType) ? 'number' : newFieldType === 'date_time' ? 'date' : 'text'} dir={['phone', 'email', 'url', 'number', 'currency', 'percent', 'date_time'].includes(newFieldType) ? 'ltr' : undefined} value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)} placeholder={newFieldType === 'multi_select' ? 'قيم مفصولة بفاصلة' : undefined} />}</label>}
             {COMPUTED_FIELD_TYPES.has(newFieldType) && <p className="airtable-computed-note">يُحسب هذا الحقل تلقائيًا ولا يمكن تعديل قيمه يدويًا.</p>}
-            {newFieldType === 'formula' && <label>المعادلة<input value={newFormula} onChange={(event) => setNewFormula(event.target.value)} placeholder="مثال: SUM(amount, 1)" dir="ltr" /></label>}
+            {newFieldType === 'formula' && <label>المعادلة
+              <input list="airtable-formula-suggestions" value={newFormula} onChange={(event) => setNewFormula(event.target.value)} placeholder="مثال: SUM({المبلغ}, 1)" dir="ltr" />
+              <datalist id="airtable-formula-suggestions">
+                {fields.map((field) => <option key={field.id} value={`{${field.name}}`} />)}
+                {Object.values(FORMULA_SIGNATURES).map((signature) => <option key={signature} value={signature} />)}
+              </datalist>
+            </label>}
             {newFieldType === 'currency' && <label>العملة<select value={String(newFieldOptions.currency ?? 'SAR')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, currency: event.target.value }))}>{['SAR', 'AED', 'KWD', 'EGP', 'USD', 'EUR'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>}
             {newFieldType === 'number' && <label>الدقة العشرية<select value={String(newFieldOptions.precision ?? 2)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, precision: Number(event.target.value) }))}>{[0, 1, 2, 3, 4, 5, 6].map((precision) => <option key={precision} value={precision}>{precision}</option>)}</select></label>}
             {newFieldType === 'percent' && <label>طريقة العرض<select value={String(newFieldOptions.display ?? 'bar')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, display: event.target.value }))}><option value="bar">شريط ونسبة</option><option value="number">رقم ونسبة</option></select></label>}
@@ -1986,16 +2277,16 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               {newFieldOptions.action === 'url' && <label>الرابط<input value={String(newFieldOptions.url ?? '')} dir="ltr" onChange={(event) => setNewFieldOptions((options) => ({ ...options, url: event.target.value }))} /></label>}
             </>}
             {['linked_record', 'lookup', 'count', 'rollup'].includes(newFieldType) && <>
-              <label>الجدول المرتبط<select value={String(newFieldOptions.linkedTable ?? activeTable)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedTable: event.target.value }))}>{tables.map((table) => <option key={table}>{table}</option>)}</select></label>
+              <label>الجدول المرتبط<select value={String(newFieldOptions.linkedTableId ?? activeTableId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedTableId: event.target.value }))}>{snapshot?.tables.filter((table) => table.base_id === baseId && table.deleted_at == null).map((table) => <option key={String(table.id)} value={String(table.id)}>{String(table.name)}</option>)}</select></label>
               {newFieldType === 'linked_record' && <>
-                <label>نوع العلاقة<select value={String(newFieldOptions.cardinality ?? 'many')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, cardinality: event.target.value }))}><option value="one">1:1</option><option value="one-to-many">1:N</option><option value="many">N:N</option></select></label>
+                <label>عدد السجلات<select value={String(newFieldOptions.cardinality ?? 'many')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, cardinality: event.target.value }))}><option value="one">سجل واحد</option><option value="many">عدة سجلات</option></select></label>
                 <label><input type="checkbox" checked={Boolean(newFieldOptions.mirror)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, mirror: event.target.checked }))} /> إنشاء حقل ربط عكسي</label>
               </>}
               {['lookup', 'count', 'rollup'].includes(newFieldType) && <label>حقل الربط<select value={String(newFieldOptions.linkedFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedFieldId: event.target.value }))}>{fields.filter((field) => field.type === 'linked_record').map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
               {newFieldType === 'lookup' && <label>الحقل المطلوب<select value={String(newFieldOptions.lookupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, lookupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
               {newFieldType === 'rollup' && <>
                 <label>الحقل المطلوب<select value={String(newFieldOptions.rollupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, rollupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>
-                <label>الحساب<select value={String(newFieldOptions.operation ?? 'SUM')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, operation: event.target.value }))}>{['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'CONCAT'].map((operation) => <option key={operation}>{operation}</option>)}</select></label>
+                <label>الحساب<select value={String(newFieldOptions.operation ?? 'SUM')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, operation: event.target.value }))}>{['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'ARRAYJOIN'].map((operation) => <option key={operation}>{operation}</option>)}</select></label>
               </>}
             </>}
             {fieldError && <p className="airtable-form-error" role="alert">{fieldError}</p>}
@@ -2015,7 +2306,8 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   setExpandedRow((current) => current ? { ...current, [field.id]: value, updatedAt: new Date().toISOString() } : current)
                 }
                 return <label key={field.id}><span>{field.name}</span>
-                  {COMPUTED_FIELD_TYPES.has(field.type) ? <output dir={['number', 'currency', 'percent', 'duration', 'date_time', 'created_time', 'last_modified_time'].includes(field.type) ? 'ltr' : undefined}>{String(expandedRow[field.id] ?? (field.type === 'created_time' ? expandedRow.createdAt : field.type === 'last_modified_time' ? expandedRow.updatedAt : 'يُحسب تلقائياً'))}</output>
+                  {field.type === 'linked_record' ? renderCell(expandedRow, field)
+                    : COMPUTED_FIELD_TYPES.has(field.type) ? <output dir={['number', 'currency', 'percent', 'duration', 'date_time', 'created_time', 'last_modified_time'].includes(field.type) ? 'ltr' : undefined}>{String(expandedRow[field.id] ?? (field.type === 'created_time' ? expandedRow.createdAt : field.type === 'last_modified_time' ? expandedRow.updatedAt : 'يُحسب تلقائياً'))}</output>
                     : field.type === 'checkbox' ? <input type="checkbox" checked={Boolean(expandedRow[field.id])} onChange={(event) => commitRecordValue(event.target.checked)} />
                       : field.type === 'single_select' ? <select value={String(expandedRow[field.id] ?? '')} onChange={(event) => commitRecordValue(event.target.value)}>{String(field.options?.choices ?? 'جديد,مؤهل,محجوز,مكتمل').split(',').map((item) => item.trim()).filter(Boolean).map((item) => <option key={item}>{item}</option>)}</select>
                         : field.type === 'long_text' ? <textarea value={String(expandedRow[field.id] ?? '')} onChange={(event) => commitRecordValue(event.target.value)} />
