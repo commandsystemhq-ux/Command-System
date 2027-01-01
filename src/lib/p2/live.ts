@@ -271,14 +271,30 @@ export async function callP2Api<T>(
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    let errorCode = 'API_REQUEST_FAILED'
-    try {
-      const result = await response.json() as { error?: string }
-      if (result.error) errorCode = result.error
-    } catch {
-      errorCode = 'API_REQUEST_FAILED'
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+    const responseType = contentType.includes('html')
+      ? 'HTML'
+      : contentType.includes('json')
+        ? 'JSON'
+        : 'TEXT'
+    let reason = responseType
+    if (responseType === 'JSON') {
+      try {
+        const result: unknown = await response.json()
+        if (
+          typeof result === 'object'
+          && result !== null
+          && 'error' in result
+          && typeof result.error === 'string'
+          && /^[A-Z][A-Z0-9_]{0,63}$/.test(result.error)
+        ) {
+          reason = result.error
+        }
+      } catch {
+        reason = 'INVALID_JSON'
+      }
     }
-    throw new Error(errorCode)
+    throw new Error(`API_REQUEST_FAILED:HTTP_${response.status}_${reason}`)
   }
   return response.json() as Promise<T>
 }

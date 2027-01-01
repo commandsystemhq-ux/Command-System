@@ -20,6 +20,9 @@ describe('Airtable customer shell', () => {
     for (const jargon of ['P0', 'P1', 'P2', 'P3', 'P4', 'Sandbox', 'RLS', 'E2B']) {
       expect(html).not.toContain(jargon)
     }
+    expect(html).toContain('airtable-assistant whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0')
+    expect(html).toContain('airtable-share whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0')
+    expect(html).toContain('airtable-base-name-label')
   })
 
   it('renders a clean empty state without sample tables or records', async () => {

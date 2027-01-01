@@ -49,9 +49,18 @@ function rowText(row: Record<string, unknown>, key: string, fallback: string): s
 }
 
 function safeWorkspaceErrorCode(error: unknown): string {
-  if (error instanceof TypeError) return 'NETWORK_ERROR'
+  if (error instanceof TypeError) return 'API_UNREACHABLE'
   if (!(error instanceof Error) || !/^[A-Z0-9_:-]{1,80}$/.test(error.message)) return 'UNKNOWN_ERROR'
   return error.message
+}
+
+function formatWorkspaceDiagnostic(code: string): string {
+  const responseFailure = /^API_REQUEST_FAILED:HTTP_(\d{3})_([A-Z0-9_]+)$/.exec(code)
+  if (responseFailure) {
+    return `API_REQUEST_FAILED · HTTP ${responseFailure[1]} · ${responseFailure[2].replaceAll('_', ' ')}`
+  }
+  if (code === 'API_UNREACHABLE') return 'API_REQUEST_FAILED · API UNREACHABLE'
+  return code
 }
 
 const TOP_TABS: ReadonlyArray<{ id: TopTab; label: string }> = [
@@ -466,8 +475,8 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
               aria-label="اسم قاعدة العمل"
             />
           ) : (
-            <button type="button" className="airtable-base-name" onClick={() => setBaseMenu((value) => !value)}>
-              {baseName} <ChevronDown size={14} />
+            <button type="button" className="airtable-base-name whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0" onClick={() => setBaseMenu((value) => !value)}>
+              <span className="airtable-base-name-label">{baseName}</span><ChevronDown size={14} />
             </button>
           )}
           {baseMenu && (
@@ -501,7 +510,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
           <button type="button" className="airtable-icon" title={dark ? 'الوضع الفاتح' : 'الوضع الداكن'} onClick={toggleTheme}>
             {dark ? <Sun size={15} /> : <Moon size={15} />}
           </button>
-          <button type="button" className={assistantOpen ? 'airtable-assistant active' : 'airtable-assistant'} aria-label="المساعد" title="المساعد" onClick={() => setAssistantOpen((value) => !value)}>
+          <button type="button" className={`airtable-assistant whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0${assistantOpen ? ' active' : ''}`} aria-label="المساعد" title="المساعد" onClick={() => setAssistantOpen((value) => !value)}>
             <Sparkles size={15} /> المساعد
           </button>
           <div className="airtable-account-wrap">
@@ -515,13 +524,13 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
               </div>
             )}
           </div>
-          <button type="button" className="airtable-share" onClick={() => void copyShareLink()} aria-live="polite">{shareFeedback || <><Share2 size={14} /> مشاركة</>}</button>
+          <button type="button" className="airtable-share whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0" onClick={() => void copyShareLink()} aria-live="polite">{shareFeedback || <><Share2 size={14} /> مشاركة</>}</button>
         </div>
       </header>
 
       {airtableLoadError && <div className="airtable-storage-error" role="alert">
         <span>{airtableLoadError}</span>
-        {workspaceLoadErrorCode && <details><summary>رمز التشخيص</summary><code>{workspaceLoadErrorCode}</code></details>}
+        {workspaceLoadErrorCode && <code aria-label="سبب فشل تحميل مساحة العمل">{formatWorkspaceDiagnostic(workspaceLoadErrorCode)}</code>}
         <button type="button" disabled={airtableLoading} onClick={() => {
           setAirtableLoading(true)
           setWorkspaceLoadAttempt((attempt) => attempt + 1)

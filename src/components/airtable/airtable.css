@@ -42,8 +42,9 @@
 .airtable-logo {
   width: 28px; height:28px; border:0; border-radius:8px; background:var(--at-accent); color:#04101e; font-weight:800;
 }
-.airtable-base-name { border:0; background:transparent; padding:6px 7px; font-size:13px; }
-.airtable-base-name span { color:var(--at-muted); margin-right:3px; }
+.airtable-base-name { display:inline-flex; align-items:center; gap:4px; min-width:0; border:0; background:transparent; padding:6px 7px; font-size:13px; white-space:nowrap; }
+.airtable-base-name-label { min-width:0; overflow:hidden; color:var(--at-text); text-overflow:ellipsis; white-space:nowrap; }
+.airtable-base-name > svg { flex:0 0 auto; color:var(--at-muted); }
 .airtable-tabs { display:flex; height:100%; align-items:center; gap:2px; }
 .airtable-tabs button {
   height:100%; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--at-muted);
@@ -60,11 +61,13 @@
 .airtable-storage-error button:disabled { cursor:wait; opacity:.65; }
 .airtable-storage-error details { flex:0 0 auto; font-size:10px; }
 .airtable-storage-error summary { cursor:pointer; }
-.airtable-storage-error code { direction:ltr; unicode-bidi:isolate; }
+.airtable-storage-error code { direction:ltr; unicode-bidi:isolate; font-size:10px; overflow-wrap:anywhere; }
 .airtable-empty-table [role="status"],.airtable-empty-table [role="alert"] { margin:0; max-width:420px; font-size:12px; line-height:1.6; }
 .airtable-empty-table [role="status"] { color:var(--at-muted); }
 .airtable-empty-table [role="alert"] { color:#ffb49a; }
 .airtable-empty-table button:disabled { cursor:not-allowed; opacity:.5; }
+.airtable-empty-table .airtable-primary:disabled { border:1px solid #53647d; background:#25334b; color:#d5dfed; opacity:1; }
+.airtable-app:not(.dark) .airtable-empty-table .airtable-primary:disabled { border-color:#c5cfdd; background:#e8edf4; color:#4b5a70; }
 @media (max-width:620px) {
   .airtable-storage-error { grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; padding:8px; }
   .airtable-storage-error > span { grid-column:1/-1; }

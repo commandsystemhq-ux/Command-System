@@ -285,6 +285,9 @@ export function createDefaultApiServices(): ApiServices {
         ...input.args,
       })
       if (error) {
+        if (['PGRST202', 'PGRST205', '42P01', '42883'].includes(error.code ?? '')) {
+          throw new ApiError(503, 'AIRTABLE_SCHEMA_NOT_DEPLOYED')
+        }
         if (error.code === '42501') throw new ApiError(403, 'FORBIDDEN')
         if (error.code === 'P0002') throw new ApiError(404, 'AIRTABLE_ITEM_NOT_FOUND')
         if (error.code === '55000') throw new ApiError(409, 'AIRTABLE_OPERATION_CONFLICT')
