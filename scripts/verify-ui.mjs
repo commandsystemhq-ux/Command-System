@@ -22,6 +22,7 @@ const browserErrors = []
 let server
 let browser
 let page
+let diagnosticPage
 
 function assert(condition, message) {
   if (!condition) failures.push(message)
@@ -147,6 +148,27 @@ try {
   if (!address || typeof address === 'string') throw new Error('Could not determine local QA server address.')
   const baseUrl = `http://127.0.0.1:${address.port}`
   browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+  diagnosticPage = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  await diagnosticPage.addInitScript(() => {
+    localStorage.setItem('command-system:airtable:store:v1', '{invalid snapshot')
+  })
+  await diagnosticPage.goto(baseUrl, { waitUntil: 'networkidle' })
+  const diagnosticBlankChoice = diagnosticPage.locator('.airtable-blank-choice')
+  if (await diagnosticBlankChoice.isVisible().catch(() => false)) await diagnosticBlankChoice.click()
+  await diagnosticPage.locator('.airtable-storage-error').waitFor()
+  let diagnosticCode = await diagnosticPage.locator('.airtable-storage-error code').textContent()
+  assert(diagnosticCode === 'AIRTABLE_LOCAL_DATA_INVALID',
+    `Workspace load failure did not expose a safe diagnostic code: ${diagnosticCode}`)
+  assert(await diagnosticPage.getByRole('button', { name: 'إنشاء جدول' }).isDisabled(),
+    'Table creation remained enabled without a loaded base')
+  await diagnosticPage.getByRole('button', { name: 'إعادة المحاولة' }).click()
+  await diagnosticPage.getByRole('button', { name: 'إعادة المحاولة' }).waitFor()
+  diagnosticCode = await diagnosticPage.locator('.airtable-storage-error code').textContent()
+  assert(diagnosticCode === 'AIRTABLE_LOCAL_DATA_INVALID',
+    `Workspace retry did not retain the failure diagnostic: ${diagnosticCode}`)
+  await diagnosticPage.close()
+  diagnosticPage = undefined
+
   page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
   page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`) })
   page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`))
@@ -296,7 +318,7 @@ try {
     for (const failure of failures) console.error(`- ${failure}`)
     process.exitCode = 1
   } else {
-    console.log('UI verification passed: empty base, table/field/record creation, interface dashboard/kanban publish states, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
+    console.log('UI verification passed: workspace retry diagnostics, empty base, table/field/record creation, interface dashboard/kanban publish states, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
     console.log(`Screenshots: ${output}`)
   }
 } catch (error) {

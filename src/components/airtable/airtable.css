@@ -55,6 +55,16 @@
   min-height:32px; border:0; border-radius:8px; background:transparent; padding:0 8px;
 }
 .airtable-icon { color:var(--at-muted); font-size:16px; }
+.airtable-storage-error { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:12px; margin:0; border-top:1px solid rgba(255,154,119,.28); background:rgba(255,112,77,.08); color:#ffb49a; padding:8px 14px; font-size:12px; }
+.airtable-storage-error button { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; gap:6px; min-height:30px; border:1px solid currentColor; border-radius:7px; background:transparent; color:inherit; padding:0 9px; }
+.airtable-storage-error button:disabled { cursor:wait; opacity:.65; }
+.airtable-storage-error details { flex:0 0 auto; font-size:10px; }
+.airtable-storage-error summary { cursor:pointer; }
+.airtable-storage-error code { direction:ltr; unicode-bidi:isolate; }
+.airtable-empty-table [role="status"],.airtable-empty-table [role="alert"] { margin:0; max-width:420px; font-size:12px; line-height:1.6; }
+.airtable-empty-table [role="status"] { color:var(--at-muted); }
+.airtable-empty-table [role="alert"] { color:#ffb49a; }
+.airtable-empty-table button:disabled { cursor:not-allowed; opacity:.5; }
 .airtable-icon:disabled { opacity:.38; }
 .airtable-assistant { border:1px solid var(--at-line); font-size:12px; }
 .airtable-assistant.active { border-color:rgba(0,212,255,.38); background:rgba(0,212,255,.08); }

@@ -16,6 +16,7 @@ import {
   Upload,
   Undo2,
   Redo2,
+  RotateCw,
   X,
 } from 'lucide-react'
 import type { CommandSystem } from '../../lib/app/useCommandSystem'
@@ -45,6 +46,12 @@ const baseFieldsKey = (baseId: string, table: string) => `command-system:airtabl
 
 function rowText(row: Record<string, unknown>, key: string, fallback: string): string {
   return typeof row[key] === 'string' ? row[key] as string : fallback
+}
+
+function safeWorkspaceErrorCode(error: unknown): string {
+  if (error instanceof TypeError) return 'NETWORK_ERROR'
+  if (!(error instanceof Error) || !/^[A-Z0-9_:-]{1,80}$/.test(error.message)) return 'UNKNOWN_ERROR'
+  return error.message
 }
 
 const TOP_TABS: ReadonlyArray<{ id: TopTab; label: string }> = [
@@ -118,6 +125,9 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
   const [baseImportError, setBaseImportError] = useState('')
   const [airtableSnapshot, setAirtableSnapshot] = useState<AirtableSnapshot | null>(null)
   const [airtableLoadError, setAirtableLoadError] = useState('')
+  const [workspaceLoadErrorCode, setWorkspaceLoadErrorCode] = useState('')
+  const [airtableLoading, setAirtableLoading] = useState(true)
+  const [workspaceLoadAttempt, setWorkspaceLoadAttempt] = useState(0)
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false })
   const baseImportRef = useRef<HTMLInputElement>(null)
   const storeContext = useMemo<AirtableStoreContext>(() => ({
@@ -180,8 +190,16 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
           setTables([])
         }
         setAirtableLoadError('')
-      } catch {
-        if (active) setAirtableLoadError('تعذّر تحميل مساحة العمل أو حفظ التغييرات. تحقّق من الاتصال ثم أعد المحاولة.')
+        setWorkspaceLoadErrorCode('')
+      } catch (error) {
+        const code = safeWorkspaceErrorCode(error)
+        console.error(JSON.stringify({ event: 'airtable_workspace_initialize_failed', code }))
+        if (active) {
+          setAirtableLoadError('تعذّر تحميل مساحة العمل. أعد المحاولة، وإذا استمرت المشكلة أرسل رمز التشخيص للدعم.')
+          setWorkspaceLoadErrorCode(code)
+        }
+      } finally {
+        if (active) setAirtableLoading(false)
       }
     }
     void initialize()
@@ -193,6 +211,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
     system.workspace.role,
     system.workspace.status,
     storeContext,
+    workspaceLoadAttempt,
   ])
 
   useEffect(() => {
@@ -530,7 +549,16 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             onSnapshotChange={setAirtableSnapshot}
           /></Suspense></div>
         </div>
-        {airtableLoadError && <p className="airtable-storage-error" role="alert">{airtableLoadError}</p>}
+        {airtableLoadError && <div className="airtable-storage-error" role="alert">
+          <span>{airtableLoadError}</span>
+          {workspaceLoadErrorCode && <details><summary>رمز التشخيص</summary><code>{workspaceLoadErrorCode}</code></details>}
+          <button type="button" disabled={airtableLoading} onClick={() => {
+            setAirtableLoading(true)
+            setWorkspaceLoadAttempt((attempt) => attempt + 1)
+          }}>
+            <RotateCw size={14} /> {airtableLoading ? 'جارٍ التحقق...' : 'إعادة المحاولة'}
+          </button>
+        </div>}
         {assistantOpen && <Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AssistantDrawer
           onClose={() => setAssistantOpen(false)}
           system={system}

@@ -1812,11 +1812,18 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   )
 
   if (!tables.length) {
+    const activeBaseAvailable = snapshot?.bases.some((base) => base.id === baseId) === true
     return (
       <section className="airtable-empty-table" aria-label="الجداول">
         <h2>ابدأ بجدول فارغ</h2>
         <p>أنشئ جدولك الأول. ستبقى البيانات فارغة حتى تضيفها بنفسك.</p>
-        <button type="button" className="airtable-primary" onClick={addTable}>إنشاء جدول</button>
+        {!activeBaseAvailable && <p role="status">
+          {snapshot ? 'تعذّر التحقق من القاعدة الحالية. أعد تحميل مساحة العمل قبل إنشاء جدول.' : 'جارٍ تحميل بيانات القاعدة...'}
+        </p>}
+        <button type="button" className="airtable-primary" disabled={!activeBaseAvailable} onClick={addTable}>
+          إنشاء جدول
+        </button>
+        {importError && <p className="airtable-import-error" role="alert">{importError}</p>}
       </section>
     )
   }
