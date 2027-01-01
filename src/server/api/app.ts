@@ -12,6 +12,7 @@ import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
 import type { FetchedOnboardingPage } from '../onboarding/urlFetcher'
 import { commerceDocumentSchema, customTestSchema } from './p4Handlers'
 import { isTriggerProvider, type TriggerWebhookResult } from './triggerWebhooks'
+import { createHash } from 'node:crypto'
 import {
   airtableRpcArguments,
   airtableRpcRequestSchema,
@@ -54,6 +55,7 @@ export interface ApiReadiness {
 
 export interface ApiServices {
   readiness(): ApiReadiness
+  submitPublicAirtableForm?(input: { shareTokenHash: string; cells: Record<string, unknown>; honeypot?: string }): Promise<string>
   verifyAccessToken(token: string): Promise<ApiIdentity | null>
   getMembership(userId: string, organizationId: string): Promise<ApiMembership | null>
   verifyWhatsAppSignature(rawBody: string, signature: string | null): boolean
@@ -281,6 +283,11 @@ const executiveBriefTestSchema = z.object({
   organizationId: z.string().uuid(),
 })
 
+const publicFormSubmitSchema = z.object({
+  cells: z.record(z.string(), z.unknown()),
+  honeypot: z.string().max(200).optional(),
+})
+
 const commercePaymentLinkSchema = z.object({
   organizationId: z.string().uuid(),
   documentId: z.string().uuid(),
@@ -384,6 +391,21 @@ export function createApiApp(
     status: 'ok',
     readiness: services.readiness(),
   }))
+
+  app.post('/api/public/forms/:token/submit', async (context) => {
+    const key = `public-form:${getRateLimitKey(context.req.raw)}:${context.req.param('token')}`
+    if (!rateLimiter.allow(key)) throw new ApiError(429, 'RATE_LIMITED')
+    const body = await parseJson(context.req.raw, publicFormSubmitSchema)
+    if (body.honeypot?.trim()) throw new ApiError(400, 'SPAM_REJECTED')
+    const shareTokenHash = createHash('sha256').update(context.req.param('token')).digest('hex')
+    if (!services.submitPublicAirtableForm) throw new ApiError(503, 'SUPABASE_SERVER_CONFIGURATION_REQUIRED')
+    const recordId = await services.submitPublicAirtableForm({
+      shareTokenHash,
+      cells: body.cells,
+      honeypot: body.honeypot,
+    })
+    return context.json({ recordId })
+  })
 
   app.post('/api/airtable/snapshot', async (context) => {
     const authorized = await authorizeOrganization(context.req.raw, services)

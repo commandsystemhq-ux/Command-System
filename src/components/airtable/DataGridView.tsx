@@ -16,6 +16,9 @@ import {
   Image,
   List,
   MapPin,
+  Trash2,
+  RotateCcw,
+  Camera,
   MoreHorizontal,
   Plus,
   Search,
@@ -57,6 +60,7 @@ import {
   type AirtableStoreContext,
 } from '../../lib/airtable/store'
 import { rebalanceFractionalIndexes } from '../../lib/airtable/fractionalIndex'
+import { detectFieldType, parseCsvText, serializeCsv } from '../../lib/airtable/csvAndSpreadsheet'
 import {
   calendarDays as getCalendarDays,
   missingRequiredViewFields,
@@ -442,6 +446,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [calendarMode, setCalendarMode] = useState<'month' | 'week'>('month')
   const [calendarToday] = useState(() => new Date())
   const [viewSettings, setViewSettings] = useState<Record<string, string>>({})
+  const [trashOpen, setTrashOpen] = useState(false)
   const [draggedKanbanRow, setDraggedKanbanRow] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [density, setDensity] = useState<'مضغوط' | 'متوسط' | 'واسع' | 'كبير جداً'>('متوسط')
@@ -1155,6 +1160,36 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         }))])
         return
       }
+      if (filename.endsWith('.xlsx')) {
+        const { Workbook } = await import('exceljs')
+        const workbook = new Workbook()
+        await workbook.xlsx.load(await file.arrayBuffer())
+        const worksheet = workbook.worksheets[0]
+        if (!worksheet) throw new Error('XLSX_SHEET_REQUIRED')
+        const matrix = worksheet.getSheetValues().slice(1).filter(Array.isArray) as unknown[][]
+        const headers = (matrix[0] ?? []).slice(1).map((value) => String(value ?? '').trim()).filter(Boolean)
+        const parsedRows = matrix.slice(1).map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index + 1] ?? ''])))
+        commit((current) => [...current, ...parsedRows.map((item) => ({
+          ...Object.fromEntries(fields.map((field) => [field.id, item[field.name] ?? null])),
+          id: crypto.randomUUID(),
+        }))])
+        return
+      }
+      if (filename.endsWith('.csv') || filename.endsWith('.tsv') || filename.endsWith('.txt')) {
+        const csv = await file.text()
+        const parsed = parseCsvText(filename.endsWith('.tsv') ? csv.replace(/\t/g, ',') : csv)
+        const previewTypes = Object.fromEntries(parsed.headers.map((header) => [
+          header,
+          detectFieldType(parsed.rows.map((row) => row[header])),
+        ]))
+        const detected = Object.entries(previewTypes).map(([name, type]) => `${name}:${type}`).join('، ')
+        if (!fields.length) setImportError(`تم اكتشاف الأعمدة — ${detected}`)
+        commit((current) => [...current, ...parsed.rows.map((item) => ({
+          ...Object.fromEntries(fields.map((field) => [field.id, item[field.name] ?? null])),
+          id: crypto.randomUUID(),
+        }))])
+        return
+      }
       const pdf = filename.endsWith('.pdf')
       if (!pdf && !filename.endsWith('.csv') && !filename.endsWith('.tsv') && !filename.endsWith('.txt')) {
         throw new Error('Unsupported import format')
@@ -1267,9 +1302,9 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setTableMenu(null)
   }
   const exportTable = (table: string) => {
-    const content = [fields.map((field) => field.name), ...(rowsByTable[table] ?? []).map((row) => fields.map((field) => String(row[field.id] ?? '')))]
-      .map((line) => line.map((value) => `"${value.replaceAll('"', '""')}"`).join(','))
-      .join('\r\n')
+    const exportFields = visibleFields.length ? visibleFields : fields
+    const exportRows = visibleRows.map((row) => Object.fromEntries(exportFields.map((field) => [field.name, row[field.id] ?? ''])))
+    const content = serializeCsv(exportFields.map((field) => field.name), exportRows)
     const url = URL.createObjectURL(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a')
     anchor.href = url
@@ -1819,10 +1854,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                 <button type="button" onClick={() => { fileRef.current?.click(); setAddMenu(false) }}>استيراد CSV / TSV / JSON</button>
                 <button type="button" onClick={() => { fileRef.current?.click(); setAddMenu(false) }}>استيراد PDF أو كتالوج</button>
                 {hiddenTables.size > 0 && <button type="button" onClick={() => setHiddenTables(new Set())}>إظهار الجداول المخفية ({hiddenTables.size})</button>}
+                <button type="button" onClick={() => setTrashOpen(true)}><Trash2 size={14} /> سلة المحذوفات</button>
               </div>
             )}
           </div>
-          <input ref={fileRef} className="airtable-file-input" type="file" accept=".csv,.tsv,.json,.txt,.pdf" onChange={importFile} />
+          <input ref={fileRef} className="airtable-file-input" type="file" accept=".csv,.tsv,.xlsx,.json,.txt,.pdf" onChange={importFile} />
         </div>
       </div>
       {importError && <div className="airtable-import-error" role="alert">{importError}<button type="button" aria-label="إغلاق" onClick={() => setImportError('')}><X size={14} /></button></div>}
@@ -2224,6 +2260,32 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         {viewType === 'grid' && <div className="airtable-bottom-actions"><button type="button" onClick={() => void addRow()}><Plus size={14} /> صف</button><button type="button" onClick={openNewFieldEditor}><Plus size={14} /> إضافة حقل</button></div>}
       </div>
 
+      {trashOpen && (
+        <aside className="airtable-trash-drawer" aria-label="سلة المحذوفات">
+          <header><strong><Trash2 size={15} /> السلة واللقطات</strong><button type="button" aria-label="إغلاق" onClick={() => setTrashOpen(false)}><X size={15} /></button></header>
+          <h3>السجلات والجداول المحذوفة</h3>
+          {(snapshot?.records ?? []).filter((record) => record.deleted_at != null).map((record) => (
+            <button type="button" key={String(record.id)} onClick={() => void executeAirtableOperation(storeContext, 'restore_at_record', {
+              p_record_id: String(record.id),
+            }, baseId).then(() => void refreshSnapshot())}>
+              <RotateCcw size={13} /> استعادة سجل
+            </button>
+          ))}
+          {(snapshot?.tables ?? []).filter((table) => table.deleted_at != null).map((table) => (
+            <button type="button" key={String(table.id)} onClick={() => void executeAirtableOperation(storeContext, 'restore_at_table', {
+              p_table_id: String(table.id),
+            }, baseId).then(() => void refreshSnapshot())}>
+              <RotateCcw size={13} /> استعادة جدول
+            </button>
+          ))}
+          <h3>لقطات القاعدة</h3>
+          <button type="button" onClick={() => {
+            const name = window.prompt('اسم اللقطة')
+            if (name) void executeAirtableOperation(storeContext, 'create_at_snapshot', { p_base_id: baseId, p_name: name }, baseId)
+          }}><Camera size={13} /> إنشاء لقطة</button>
+        </aside>
+      )}
+
       {fieldModal && (
         <div className="airtable-field-popover-backdrop" role="presentation" onMouseDown={() => { setFieldModal(false); setEditingFieldId(null) }}>
           <div ref={fieldPopoverRef} className="airtable-field-popover" style={{ top: fieldPopoverPosition.top, left: fieldPopoverPosition.left, maxHeight: fieldPopoverPosition.maxHeight }} role="dialog" aria-modal="false" aria-label={editingFieldId ? 'تعديل حقل' : 'إضافة حقل'} onMouseDown={(event) => event.stopPropagation()}>
@@ -2316,12 +2378,25 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               })}</div>
               <aside><h3>النشاط وسجل التعديلات</h3><p>تم إنشاء السجل · آخر تعديل {String(expandedRow.updatedAt ?? expandedRow.createdAt ?? 'الآن')}</p>
                 {(recordNotes[expandedRow.id] ?? []).map((note, index) => <p className="airtable-record-note" key={`${expandedRow.id}-${index}`}>{note}</p>)}
+                {(snapshot?.operations ?? []).filter((operation) => operation.entity_id === expandedRow.id).slice(0, 8).map((operation, index) => (
+                  <p className="airtable-record-note" key={String(operation.id ?? index)}>
+                    <strong>{String(operation.op_type ?? 'تعديل')}</strong>
+                    <small dir="ltr">{String(operation.created_at ?? '')}</small>
+                  </p>
+                ))}
                 <input aria-label="ملاحظة جديدة" placeholder="اكتب ملاحظة داخلية… اذكر شخصاً بـ @mention" value={recordNote} onChange={(event) => setRecordNote(event.target.value)} />
                 <button type="button" onClick={() => {
                   const note = recordNote.trim()
                   if (!note) return
                   setRecordNotes((current) => ({ ...current, [expandedRow.id]: [...(current[expandedRow.id] ?? []), note] }))
                   setRecordNote('')
+                  void executeAirtableOperation(storeContext, 'create_at_record_comment', {
+                    p_base_id: baseId,
+                    p_record_id: expandedRow.id,
+                    p_body: note,
+                  }, baseId).then(() => {
+                    setImportError('')
+                  }).catch(() => setImportError('تعذّر مزامنة التعليق. سيبقى ظاهرًا محليًا حتى استعادة الاتصال.'))
                 }}>إضافة ملاحظة</button>
               </aside>
             </div>

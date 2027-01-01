@@ -1,9 +1,10 @@
 # Command System workspace — Batch 1 progress
 
 **Audit date:** 2026-12-31
-**Active scope:** Batch 2 (Phases 4-5 from `docs/AIRTABLE_SPEC.md`) COMPLETE — explicitly approved by the project owner on 2026-12-31. Batch 1 (Phases 1-3) is complete. Batch 3 remains gated.
+**Active scope:** Batch 3-A (Phases 6-8 from `docs/AIRTABLE_SPEC.md`) COMPLETE — Batch 2 is complete. Batch 3-B (Phases 9-10) remains gated.
 **Preserve:** Existing Hono + Supabase PostgreSQL stack, P0-P4 backend/security behavior, and all existing tests. No Fastify migration.
-**Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor. Do not start Batch 3 (Phases 6-10).
+**Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor.
+**Batch 3-A implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`–`0014` are applied in SQL Editor. Do not start Batch 3-B (Phases 9–10).
 
 Phase 0 audit findings below remain the baseline for Batch 1. This covers tracked app, server, trigger, migration, test, config, and documentation sources. Generated dependencies/build outputs (`node_modules`, `dist`) are not treated as source. Pre-existing uncommitted Airtable changes are not assumed shipped.
 
@@ -197,3 +198,11 @@ Acceptance:
 - **Phase 5 done:** real-record Kanban, Calendar, Gallery, Timeline, Gantt, hierarchical List, and Map surfaces now exist with missing-field states and persisted view settings. Gallery attachments, Calendar date fields, and Map coordinate parsing use real field values.
 - **Verified:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (49 files, 396 tests), `npm run build`, `git diff --check`, and Playwright Chromium passed at 1366×768 and 1920×1080 in RTL Dark and Light modes.
 - **Pending live verification:** Apply migrations `0011`, `0012`, and `0013` in Supabase SQL Editor and verify live authenticated RPC persistence. PGlite relation, formula, RLS, and undo/redo tests pass locally.
+
+## Batch 3-A completion
+
+- **Phase 6:** Migration `202701010014_airtable_p6_p7_p8.sql` adds forms, base/table/field permissions, invites, view shares, snapshots, comments, automations, and automation runs with forced RLS and RPC-only writes. Public form submission, honeypot, rate limiting, and SHA-256 share-token lookup are wired through Hono. CSV/XLSX import helpers use MIT-licensed `papaparse` and `exceljs`, and CSV export respects active visible fields.
+- **Phase 7:** Realtime delta merge/optimistic patch helpers, record comments, mention-ready text, operation-backed revision history, trash restore, and snapshot RPC/UI entry points are implemented.
+- **Phase 8:** Eight trigger types and eight action types are represented in a real configurable automation UI. Trigger.dev `atAutomationTask` uses bounded loops, variable substitution, and loop-origin protection; HTTP requests reuse DNS-pinned custom API handling.
+- **Verified locally:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (51 files, 403 tests), `npm run build`, `git diff --check`, and Playwright Chromium RTL Dark/Light at 1366×768 and 1920×1080 pass.
+- **Known pending environment gate:** Live Supabase testing remains pending until migrations `0011`–`0014` are applied in the Supabase SQL Editor. Temporary QA screenshots were inspected and removed.

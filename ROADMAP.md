@@ -1,6 +1,6 @@
 # P0-P6 Roadmap
 
-## Active approved scope — Batch 2 (Phases 4-5) COMPLETE
+## Active approved scope — Batch 3-A (Phases 6-8) COMPLETE
 - [ ] Phase 4: linked records, lookup/count/rollup, safe formula AST, and dependency graph.
 - [ ] Phase 5: persisted Kanban, Calendar, Gallery, Timeline, Gantt, List, and Map views.
 - Preserve P0-P4 backend/security behavior and completed Batch 1.

@@ -29,6 +29,17 @@ export const airtableRpcOperations = [
   'delete_at_view',
   'undo_at_operation_batch',
   'redo_at_operation_batch',
+  'create_at_form',
+  'submit_at_public_form',
+  'add_at_base_member',
+  'create_at_record_comment',
+  'create_at_snapshot',
+  'restore_at_snapshot',
+  'run_at_automation',
+  'create_at_invite',
+  'create_at_view_share',
+  'create_at_automation',
+  'update_at_automation',
 ] as const
 
 export type AirtableRpcOperation = typeof airtableRpcOperations[number]
@@ -97,6 +108,49 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
   delete_at_view: z.object({ p_view_id: uuid }).strict(),
   undo_at_operation_batch: z.object({ p_base_id: uuid, p_batch_id: uuid }).strict(),
   redo_at_operation_batch: z.object({ p_base_id: uuid, p_batch_id: uuid }).strict(),
+  create_at_form: z.object({
+    p_base_id: uuid, p_table_id: uuid, p_title: z.string().trim().min(1).max(120),
+    p_description: z.string().max(4000).nullable(), p_thank_you: z.string().max(4000).nullable(),
+    p_cover_url: z.string().max(4000).nullable(), p_logo_url: z.string().max(4000).nullable(),
+    p_config: jsonObject, p_share_token_hash: z.string().min(16).max(128),
+  }).strict(),
+  submit_at_public_form: z.object({
+    p_share_token_hash: z.string().min(16).max(128),
+    p_cells: jsonObject,
+    p_honeypot: z.string().max(200).nullable().optional(),
+  }).strict(),
+  add_at_base_member: z.object({
+    p_base_id: uuid, p_user_id: uuid,
+    p_role: z.enum(['owner','creator','editor','commenter','read_only']),
+  }).strict(),
+  create_at_record_comment: z.object({
+    p_base_id: uuid, p_record_id: uuid, p_body: z.string().trim().min(1).max(10000),
+    p_mentions: z.array(uuid).optional(),
+  }).strict(),
+  create_at_snapshot: z.object({ p_base_id: uuid, p_name: z.string().trim().min(1).max(120) }).strict(),
+  restore_at_snapshot: z.object({ p_base_id: uuid, p_snapshot_id: uuid }).strict(),
+  run_at_automation: z.object({ p_automation_id: uuid, p_payload: jsonObject.optional() }).strict(),
+  create_at_invite: z.object({
+    p_base_id: uuid, p_email: z.string().email().max(320),
+    p_role: z.enum(['owner','creator','editor','commenter','read_only']),
+    p_token_hash: z.string().min(16).max(128), p_expires_at: z.string().datetime(),
+  }).strict(),
+  create_at_view_share: z.object({
+    p_base_id: uuid, p_view_id: uuid, p_share_token_hash: z.string().min(16).max(128),
+    p_password_hash: z.string().max(512).nullable().optional(), p_expires_at: z.string().datetime().nullable().optional(),
+  }).strict(),
+  create_at_automation: z.object({
+    p_base_id: uuid, p_table_id: uuid.nullable().optional(), p_name: z.string().trim().min(1).max(120),
+    p_description: z.string().max(4000).nullable().optional(), p_trigger_type: z.enum([
+      'record_created','record_updated','record_matches_conditions','record_enters_view','form_submitted',
+      'scheduled_time','webhook_received','button_clicked',
+    ]), p_trigger_config: jsonObject.optional(), p_steps: z.array(jsonObject).max(100).optional(),
+  }).strict(),
+  update_at_automation: z.object({
+    p_automation_id: uuid, p_name: z.string().trim().min(1).max(120),
+    p_description: z.string().max(4000).nullable(), p_trigger_config: jsonObject,
+    p_steps: z.array(jsonObject).max(100), p_is_enabled: z.boolean(),
+  }).strict(),
 }
 
 export const airtableSnapshotRequestSchema = z.object({ organizationId: uuid }).strict()

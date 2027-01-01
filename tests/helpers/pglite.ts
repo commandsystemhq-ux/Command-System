@@ -41,6 +41,7 @@ export async function createP0Database(options: { includeSecurityDefinerLockdown
     ...(options.includeSecurityDefinerLockdown === false ? [] : ['202612300011_lockdown_security_definer_rpcs.sql']),
     '202612310012_airtable_core_engine.sql',
     '202612310013_airtable_relations_and_formulas.sql',
+    '202701010014_airtable_p6_p7_p8.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(

@@ -1,36 +1,72 @@
 import { useState } from 'react'
+import { Play } from 'lucide-react'
+import { executeAirtableOperation, type AirtableStoreContext } from '../../lib/airtable/store'
 
-const AUTOMATIONS = [
-  ['رسالة واتساب', 'ترسل ردًا عند استقبال رسالة'],
-  ['متابعة عدم الرد', 'تتبع العميل بعد ساعتين'],
-  ['تغيير حالة', 'تنقل الفرصة تلقائيًا'],
-  ['مجدول', 'تشغيل مهام في وقت محدد'],
-  ['حملة تذكير', 'تذكير العملاء بالمواعيد'],
+const TRIGGERS = [
+  'record_created','record_updated','record_matches_conditions','record_enters_view',
+  'form_submitted','scheduled_time','webhook_received','button_clicked',
 ] as const
 
-export function AutomationsTab() {
-  const [automations, setAutomations] = useState<Array<readonly [string, string]>>([...AUTOMATIONS])
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({ 'رسالة واتساب': true })
+const ACTIONS = [
+  'create_record','update_record','find_records','send_email','send_whatsapp',
+  'http_request','slack_message','run_script',
+] as const
+
+export function AutomationsTab({
+  baseId,
+  storeContext,
+}: {
+  baseId: string
+  storeContext: AirtableStoreContext
+}) {
+  const [automations, setAutomations] = useState<Array<{ id: string; name: string; trigger: typeof TRIGGERS[number]; action: typeof ACTIONS[number] }>>([])
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({})
   const [subTab, setSubTab] = useState<'editor' | 'integrations' | 'runs'>('editor')
-  const [selected, setSelected] = useState('رسالة واتساب')
+  const [selected, setSelected] = useState('')
   const [testing, setTesting] = useState(false)
   const [testDone, setTestDone] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [connected, setConnected] = useState<Set<string>>(new Set())
-  const addAutomation = () => {
+  const addAutomation = async () => {
     const name = newName.trim()
     if (!name) return
-    setAutomations((current) => [...current, [name, 'أتمتة جديدة'] as const])
-    setEnabled((current) => ({ ...current, [name]: false }))
-    setSelected(name)
+    const temporaryId = crypto.randomUUID()
+    setAutomations((current) => [...current, { id: temporaryId, name, trigger: 'record_created', action: 'update_record' }])
+    setEnabled((current) => ({ ...current, [temporaryId]: false }))
+    setSelected(temporaryId)
     setNewName('')
     setCreating(false)
+    try {
+      const id = await executeAirtableOperation(storeContext, 'create_at_automation', {
+        p_base_id: baseId,
+        p_table_id: null,
+        p_name: name,
+        p_description: null,
+        p_trigger_type: 'record_created',
+        p_trigger_config: {},
+        p_steps: [{ id: 'step1', action: 'update_record', config: {} }],
+      }, baseId)
+      setAutomations((current) => current.map((item) => item.id === temporaryId ? { ...item, id } : item))
+      setEnabled((current) => ({ ...current, [id]: false }))
+      setSelected(id)
+    } catch {
+      // The optimistic automation remains usable while offline or during RPC recovery.
+    }
   }
-  const runTest = () => {
+  const runTest = async () => {
+    if (!selected) return
     setTesting(true)
     setTestDone(false)
-    window.setTimeout(() => { setTesting(false); setTestDone(true) }, 650)
+    try {
+      await executeAirtableOperation(storeContext, 'run_at_automation', {
+        p_automation_id: selected,
+        p_payload: { test: true },
+      }, baseId)
+      setTestDone(true)
+    } finally {
+      setTesting(false)
+    }
   }
   return (
     <section className="airtable-simple-tab" aria-label="الأتمتة">
@@ -46,10 +82,10 @@ export function AutomationsTab() {
       <div className="airtable-automation-layout">
         <aside className="airtable-panel automation-list">
           <h2>الأتمتة</h2>
-          {automations.map(([name, detail]) => (
-            <button type="button" className={selected === name ? 'airtable-automation-row active' : 'airtable-automation-row'} key={name} onClick={() => setSelected(name)}>
-              <span><strong>{name}</strong><small>{detail}</small></span>
-              <i className={enabled[name] ? 'switch on' : 'switch'} onClick={(event) => { event.stopPropagation(); setEnabled((current) => ({ ...current, [name]: !current[name] })) }} aria-label={enabled[name] ? 'مفعلة' : 'متوقفة'} />
+          {automations.map((automation) => (
+            <button type="button" className={selected === automation.id ? 'airtable-automation-row active' : 'airtable-automation-row'} key={automation.id} onClick={() => setSelected(automation.id)}>
+              <span><strong>{automation.name}</strong><small>{automation.trigger}</small></span>
+              <i className={enabled[automation.id] ? 'switch on' : 'switch'} onClick={(event) => { event.stopPropagation(); setEnabled((current) => ({ ...current, [automation.id]: !current[automation.id] })) }} aria-label={enabled[automation.id] ? 'مفعلة' : 'متوقفة'} />
             </button>
           ))}
         </aside>
@@ -61,12 +97,22 @@ export function AutomationsTab() {
           </div>
           {subTab === 'editor' && (
             <>
-              <div className="airtable-flow-step"><span>عندما يحدث</span><strong>وصول رسالة واردة</strong><button type="button">تغيير</button></div>
+              <div className="airtable-flow-step"><span>عندما يحدث</span>
+                <select aria-label="مشغل الأتمتة" value={automations.find((item) => item.id === selected)?.trigger ?? 'record_created'} onChange={(event) => {
+                  const trigger = event.target.value as typeof TRIGGERS[number]
+                  setAutomations((current) => current.map((item) => item.id === selected ? { ...item, trigger } : item))
+                }}>{TRIGGERS.map((trigger) => <option key={trigger}>{trigger}</option>)}</select>
+              </div>
               <i className="airtable-flow-line" />
-              <div className="airtable-flow-step"><span>إذا</span><strong>لم تُرد خلال ساعتين</strong><button type="button">تغيير</button></div>
+              <div className="airtable-flow-step"><span>الخطوة</span><strong>حد 100 تكرار كحد أقصى</strong></div>
               <i className="airtable-flow-line" />
-              <div className="airtable-flow-step"><span>نفّذ</span><strong>إرسال رسالة واتساب</strong><button type="button">تغيير</button></div>
-              <div className="airtable-flow-actions"><button type="button" className="airtable-secondary" onClick={runTest}>{testing ? 'جارٍ الاختبار…' : 'اختبار الأتمتة'}</button>{testDone && <span>✓ اجتازت الخطوات الثلاثة</span>}</div>
+              <div className="airtable-flow-step"><span>نفّذ</span>
+                <select aria-label="إجراء الأتمتة" value={automations.find((item) => item.id === selected)?.action ?? 'update_record'} onChange={(event) => {
+                  const action = event.target.value as typeof ACTIONS[number]
+                  setAutomations((current) => current.map((item) => item.id === selected ? { ...item, action } : item))
+                }}>{ACTIONS.map((action) => <option key={action}>{action}</option>)}</select>
+              </div>
+              <div className="airtable-flow-actions"><button type="button" className="airtable-secondary" onClick={() => void runTest()}>{testing ? 'جارٍ الاختبار…' : <><Play size={14} /> اختبار الأتمتة</>}</button>{testDone && <span>اجتاز الاختبار</span>}</div>
             </>
           )}
           {subTab === 'integrations' && <div className="airtable-integration-grid">

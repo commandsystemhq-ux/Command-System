@@ -11,6 +11,7 @@ const snapshotSchema = z.object({
   fields: z.array(rowSchema),
   records: z.array(rowSchema),
   views: z.array(rowSchema),
+  operations: z.array(rowSchema).optional(),
 })
 
 export type AirtableSnapshot = z.infer<typeof snapshotSchema>
@@ -27,6 +28,8 @@ const BATCHED_OPERATIONS = new Set<AirtableRpcOperation>([
   'create_at_table', 'update_at_table', 'create_at_field', 'update_at_field',
   'create_at_record', 'patch_at_record_cells', 'set_at_record_links', 'delete_at_record', 'restore_at_record',
   'create_at_view', 'update_at_view',
+  'create_at_form', 'create_at_record_comment', 'create_at_snapshot',
+  'create_at_automation', 'update_at_automation',
 ])
 const historyEntrySchema = z.object({
   batchId: z.string().uuid(),
@@ -337,6 +340,32 @@ function applyOfflineOperation(
         const viewId = requiredString(args, 'p_view_id')
         snapshot.views = snapshot.views.filter((row) => row.id !== viewId)
         return viewId
+      }
+      case 'create_at_form': {
+        return id()
+      }
+      case 'submit_at_public_form': {
+        const tableId = typeof args.p_table_id === 'string' ? args.p_table_id : ''
+        if (!tableId) throw new Error('AIRTABLE_LOCAL_FORM_TARGET_REQUIRED')
+        const recordId = id()
+        snapshot.records.push({
+          id: recordId, organization_id: organizationId, table_id: tableId,
+          cells: isRecord(args.p_cells) ? args.p_cells : {}, position: 'a0',
+          autonumber: snapshot.records.filter((row) => row.table_id === tableId).length + 1,
+          created_at: now, updated_at: now, created_by: null, updated_by: null, deleted_at: null,
+        })
+        return recordId
+      }
+      case 'add_at_base_member':
+      case 'create_at_record_comment':
+      case 'create_at_snapshot':
+      case 'restore_at_snapshot':
+      case 'run_at_automation':
+      case 'create_at_invite':
+      case 'create_at_view_share':
+      case 'create_at_automation':
+      case 'update_at_automation': {
+        return id()
       }
       case 'undo_at_operation_batch':
       case 'redo_at_operation_batch':

@@ -110,6 +110,19 @@ function readiness(): ApiReadiness {
 export function createDefaultApiServices(): ApiServices {
   return {
     readiness,
+    async submitPublicAirtableForm(input) {
+      const { data, error } = await getServiceClient().rpc('submit_at_public_form', {
+        p_share_token_hash: input.shareTokenHash,
+        p_cells: input.cells,
+        p_honeypot: input.honeypot ?? null,
+      })
+      if (error) {
+        if (error.code === '42501') throw new ApiError(400, 'SPAM_REJECTED')
+        throw new ApiError(404, 'FORM_NOT_FOUND')
+      }
+      if (typeof data !== 'string') throw new ApiError(500, 'FORM_SUBMISSION_FAILED')
+      return data
+    },
     async verifyAccessToken(token): Promise<ApiIdentity | null> {
       const { data, error } = await getServiceClient().auth.getUser(token)
       if (error || !data.user) return null

@@ -35,6 +35,10 @@ export function FormsTab({ tables, baseId = 'base-default', snapshot, storeConte
   const [title, setTitle] = useState('نموذج بيانات')
   const [description, setDescription] = useState('')
   const [thankYou, setThankYou] = useState('شكرًا لك، وصلنا طلبك.')
+  const [coverUrl, setCoverUrl] = useState('')
+  const [logoUrl, setLogoUrl] = useState('')
+  const [conditionalField, setConditionalField] = useState('')
+  const [conditionalValue, setConditionalValue] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [preview, setPreview] = useState(true)
   const selectedTable = snapshot?.tables.find((item) => item.base_id === baseId && item.name === activeTable && item.deleted_at == null)
@@ -115,8 +119,31 @@ export function FormsTab({ tables, baseId = 'base-default', snapshot, storeConte
     }
   }
   const shareForm = async () => {
+    if (!selectedTableId) {
+      setFormError('أنشئ جدولاً واختره قبل إنشاء الرابط.')
+      return
+    }
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}?form=${encodeURIComponent(table)}`)
+      const token = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '')
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+      const hash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('')
+      await executeAirtableOperation(storeContext, 'create_at_form', {
+        p_base_id: baseId,
+        p_table_id: selectedTableId,
+        p_title: title,
+        p_description: description || null,
+        p_thank_you: thankYou || null,
+        p_cover_url: coverUrl || null,
+        p_logo_url: logoUrl || null,
+        p_config: {
+          fields,
+          required,
+          conditionalField,
+          conditionalValue,
+        },
+        p_share_token_hash: hash,
+      }, baseId)
+      await navigator.clipboard.writeText(`${window.location.origin}/api/public/forms/${encodeURIComponent(token)}/submit`)
       setCopied(true)
     } catch {
       setFormError('تعذّر نسخ الرابط. انسخه من شريط العنوان.')
@@ -137,6 +164,10 @@ export function FormsTab({ tables, baseId = 'base-default', snapshot, storeConte
           <label>العنوان<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <label>الوصف<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           <label>رسالة الشكر<input value={thankYou} onChange={(event) => setThankYou(event.target.value)} /></label>
+          <label>رابط غلاف اختياري<input dir="ltr" value={coverUrl} onChange={(event) => setCoverUrl(event.target.value)} /></label>
+          <label>رابط الشعار اختياري<input dir="ltr" value={logoUrl} onChange={(event) => setLogoUrl(event.target.value)} /></label>
+          <label>الظهور الشرطي — حقل<select value={conditionalField} onChange={(event) => setConditionalField(event.target.value)}><option value="">بدون شرط</option>{fields.map((field) => <option key={field}>{field}</option>)}</select></label>
+          {conditionalField && <label>يظهر عند القيمة<input value={conditionalValue} onChange={(event) => setConditionalValue(event.target.value)} /></label>}
           <div className="airtable-form-fields">{fields.map((field, index) => <label
             key={field}
             draggable
@@ -185,7 +216,7 @@ export function FormsTab({ tables, baseId = 'base-default', snapshot, storeConte
             <>
               <h1>{title}</h1>
               {description && <p>{description}</p>}
-              {fields.map((field) => <label key={field}>{field}<input
+              {fields.filter((field) => !conditionalField || field === conditionalField || String(values[conditionalField] ?? '') === conditionalValue).map((field) => <label key={field}>{field}<input
                 value={values[field] ?? ''}
                 required={Boolean(required[field])}
                 dir={availableFields.find((item) => item.name === field)?.type === 'phone' ? 'ltr' : undefined}

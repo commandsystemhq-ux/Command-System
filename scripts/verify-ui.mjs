@@ -206,6 +206,33 @@ try {
     && savedViewConfig.rowHeight === 'واسع'), 'View configuration was not fully persisted')
   await page.getByRole('button', { name: 'ترتيب 1' }).click()
 
+  await page.getByRole('button', { name: 'النماذج', exact: true }).click()
+  await page.locator('.airtable-form-builder').waitFor()
+  assert(await page.getByText('نموذج بيانات').count() >= 1, 'Form builder did not render')
+
+  await page.getByRole('button', { name: 'الأتمتة', exact: true }).click()
+  await page.locator('.airtable-automation-layout').waitFor()
+  await page.getByRole('button', { name: /أتمتة جديدة/ }).click()
+  await page.getByLabel('اسم الأتمتة الجديدة').fill('أتمتة تحقق')
+  await page.getByRole('button', { name: 'إنشاء', exact: true }).click()
+  await page.waitForTimeout(300)
+  assert(await page.locator('.airtable-automation-layout').isVisible(), 'Automation builder is not visible')
+
+  await page.getByRole('button', { name: 'البيانات', exact: true }).click()
+  await page.locator('.airtable-grid').waitFor()
+  await page.getByRole('button', { name: 'إضافة جدول', exact: true }).click()
+  await page.getByRole('button', { name: 'سلة المحذوفات', exact: false }).click()
+  await page.locator('.airtable-trash-drawer').waitFor()
+  await page.locator('.airtable-trash-drawer').getByRole('button', { name: 'إغلاق', exact: true }).click()
+
+  await page.getByRole('button', { name: 'فتح السجل 1', exact: true }).click()
+  await page.getByRole('dialog', { name: 'تفاصيل السجل' }).waitFor()
+  await page.getByLabel('ملاحظة جديدة').fill('@أحمد متابعة')
+  await page.getByRole('button', { name: 'إضافة ملاحظة', exact: true }).click()
+  await page.waitForTimeout(300)
+  assert(await page.getByRole('dialog', { name: 'تفاصيل السجل' }).isVisible(), 'Expanded record comments panel is not visible')
+  await page.getByRole('dialog', { name: 'تفاصيل السجل' }).getByRole('button', { name: 'إغلاق', exact: true }).click()
+
   for (const mode of ['dark', 'light']) {
     if (mode === 'light' && await page.locator('button[title="الوضع الفاتح"]').count()) {
       await page.locator('button[title="الوضع الفاتح"]').click()

@@ -508,7 +508,10 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
             storeContext={storeContext}
             onSnapshotChange={setAirtableSnapshot}
           /></Suspense></div>
-          <div className="airtable-tab-panel" hidden={tab !== 'automations'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AutomationsTab /></Suspense></div>
+          <div className="airtable-tab-panel" hidden={tab !== 'automations'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><AutomationsTab
+            baseId={activeBaseId}
+            storeContext={storeContext}
+          /></Suspense></div>
           <div className="airtable-tab-panel" hidden={tab !== 'interfaces'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><InterfacesTab system={system} /></Suspense></div>
           <div className="airtable-tab-panel" hidden={tab !== 'forms'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><FormsTab
             tables={tables}

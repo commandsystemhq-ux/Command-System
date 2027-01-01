@@ -2,7 +2,7 @@
 
 This is the product specification for Command System's own Arabic-first, RTL database and automation workspace. “Airtable-class” describes the product category and interaction quality only; Command System must use its own brand, name, logo, and assets.
 
-Implementation is phase-gated. Do not begin a phase before its predecessor's acceptance criteria pass and the project owner approves the phase. Batch 2 (Phases 4-5) is complete; Batch 3 (Phases 6-10) remains gated. Preserve the existing P0-P4 backend/security stack and completed Batch 1.
+Implementation is phase-gated. Do not begin a phase before its predecessor's acceptance criteria pass and the project owner approves the phase. Batch 3-A (Phases 6-8) is complete; Batch 3-B (Phases 9-10) remains gated. Preserve the existing P0-P4 backend/security stack and completed Batch 1.
 
 ## 1. Architecture and data model
 
