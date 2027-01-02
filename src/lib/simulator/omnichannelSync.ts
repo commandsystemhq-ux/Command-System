@@ -15,19 +15,13 @@ export interface SyncSimulationResult {
   record: CRMRecord
 }
 
-const CONTACT_NAMES: Record<Channel, string> = {
-  whatsapp: 'عميل واتساب تجريبي',
-  instagram: 'عميل إنستغرام تجريبي',
-  web: 'زائر الموقع التجريبي',
-}
-
 export function syncOmnichannelMessage(input: SyncSimulationInput): SyncSimulationResult {
   const recordId = `sim-${input.channel}`
   const existing = input.records.find((record) => record.id === recordId)
   const record: CRMRecord = existing ?? {
     id: recordId,
-    title: `استفسار عبر ${input.channel}`,
-    contactName: CONTACT_NAMES[input.channel],
+    title: `محادثة تجريبية عبر ${input.channel === 'whatsapp' ? 'واتساب' : input.channel === 'instagram' ? 'إنستغرام' : 'الموقع'}`,
+    contactName: '',
     phone: 'غير محدد',
     stage: 'new',
     channel: input.channel,

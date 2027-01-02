@@ -69,7 +69,7 @@ describe('Command Brain v1', () => {
     expect(result.policy.workingHours.statement).toContain('9 إلى 5')
     expect(result.policy.workingHours.opensAt).toBe('09:00')
     expect(result.policy.workingHours.closesAt).toBe('17:00')
-    expect(result.policy.starterRecords[0]?.stageKey).toBe('new')
+    expect(result.policy.starterRecords).toEqual([])
   })
 
   it('routes blueprint generation through reasoning and safely falls back', async () => {

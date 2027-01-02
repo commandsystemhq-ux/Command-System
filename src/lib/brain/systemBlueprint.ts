@@ -359,12 +359,7 @@ export function createDeterministicBlueprint(input: BlueprintIntake = {}): Syste
       minOrder: boundedText(facts?.min_order, locale === 'ar' ? 'لا يوجد حد أدنى مؤكد' : 'No confirmed minimum'),
       branches: facts?.branches ? [boundedText(facts.branches, '')] : [],
       paymentMethods: facts?.payment_methods ? [boundedText(facts.payment_methods, '')] : [],
-      starterRecords: [{
-        title: locale === 'ar' ? 'متابعة عميل جديد' : 'Follow up with a new lead',
-        contactName: locale === 'ar' ? 'عميل تجريبي' : 'Sample customer',
-        stageKey: 'new',
-        data: {},
-      }],
+      starterRecords: [],
     },
   })
 }

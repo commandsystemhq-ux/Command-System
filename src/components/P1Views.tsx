@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { CalendarClock, Mic, RotateCw, Square } from 'lucide-react'
 import {
   ARABIC_DIALECT_OPTIONS,
   extractBusinessFacts,
@@ -278,7 +279,8 @@ export function VoiceRecorder({
   return (
     <div className="voice-box">
       <button className={recording ? 'record-button recording' : 'record-button'} onClick={() => recording ? stop() : void start()}>
-        <span>{recording ? '■' : '●'}</span>{recording ? 'إيقاف التسجيل' : 'ملاحظة صوتية'}
+        {recording ? <Square size={16} strokeWidth={1.75} aria-hidden="true" /> : <Mic size={16} strokeWidth={1.75} aria-hidden="true" />}
+        <span>{recording ? 'إيقاف التسجيل' : 'ملاحظة صوتية'}</span>
       </button>
       <span>{status}</span>
       <input value={manual} onChange={(event) => setManual(event.target.value)} placeholder="التفريغ العربي / تحرير يدوي..." />
@@ -654,7 +656,7 @@ export function CRMWorkspace({
               {visible.filter((record) => record.stage === stage.key).map((record) => (
                 <article className="deal-card" draggable key={record.id} onDragStart={() => setDragged(record.id)} onClick={() => onOpen(record)}>
                   <small>{channelName(record.channel)}</small><strong>{record.title}</strong><span>{record.contactName}</span>
-                  <footer><span>{record.value}</span><span>{record.scheduledAt ? '◷ موعد' : '◉ متابعة'}</span></footer>
+                  <footer><span>{record.value}</span><span>{record.scheduledAt ? <><CalendarClock size={16} strokeWidth={1.75} /> موعد</> : 'متابعة'}</span></footer>
                 </article>
               ))}
             </div>
@@ -833,9 +835,9 @@ export function OmnichannelSimulator({
   const [channel, setChannel] = useState<Channel>('whatsapp')
   const [text, setText] = useState('')
   const [messages, setMessages] = useState<Record<Channel, Array<{ sender: string; text: string }>>>({
-    whatsapp: [{ sender: 'customer', text: 'مرحبًا، هل عندكم موعد اليوم؟' }, { sender: 'agent', text: 'أهلًا بك! يسعدني مساعدتك في معرفة المواعيد المتاحة.' }],
-    instagram: [{ sender: 'customer', text: 'وصلني المنتج، كيف أطلب استبدال؟' }],
-    web: [{ sender: 'customer', text: 'هل يوجد توصيل للرياض؟' }],
+    whatsapp: [],
+    instagram: [],
+    web: [],
   })
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -861,7 +863,7 @@ export function OmnichannelSimulator({
           {(['whatsapp', 'instagram', 'web'] as const).map((item) => <button className={channel === item ? `active ${item}` : ''} key={item} onClick={() => setChannel(item)}>{channelLabel[item]}</button>)}
         </div>
         <div className={`phone-frame ${channel}`}>
-          <header><span className="channel-avatar">{channel === 'whatsapp' ? 'W' : channel === 'instagram' ? '◎' : '⌂'}</span><div><strong>{channelLabel[channel]}</strong><small>عميل تجريبي · نشط الآن</small></div><span className="live-tag"><i /> مباشر</span></header>
+          <header><span className="channel-avatar">{channel === 'whatsapp' ? 'W' : channel === 'instagram' ? 'I' : 'W'}</span><div><strong>{channelLabel[channel]}</strong><small>محاكاة محادثة مباشرة</small></div><span className="live-tag"><i /> مباشر</span></header>
           <div className="sim-messages">{messages[channel].map((item, index) => <div className={`sim-message ${item.sender}`} key={`${channel}-${index}`}>{item.text}<small>{item.sender === 'agent' ? (simple ? 'ردّ النظام · الآن' : 'Command System · الآن') : 'العميل · الآن'}</small></div>)}</div>
           <form onSubmit={send}><input value={text} onChange={(event) => setText(event.target.value)} placeholder={simple ? 'اكتب كأنك عميل يسأل عن خدمتك...' : 'اكتب رسالة تجريبية...'} /><button className="primary">إرسال</button></form>
         </div>
@@ -872,7 +874,7 @@ export function OmnichannelSimulator({
           ? <div><h2>عملاؤك الآن</h2></div>
           : <div><span className="eyebrow">CRM LIVE SNAPSHOT</span><h2>لقطة CRM حية</h2></div>}<span className="record-count">{records.length} {simple ? 'عملاء' : 'سجلات'}</span></div>
         {records.slice(0, 4).map((record) => <div className="snapshot-row" key={record.id}><i>{record.contactName.slice(0, 1)}</i><div><strong>{record.contactName}</strong><span>{record.title} · {simple ? SIMPLE_CHANNEL_LABELS[record.channel] : record.channel}{snapshotFields.map((field) => record.data?.[field.key] ? ` · ${field.labelAr}: ${String(record.data[field.key])}` : '').join('')}</span></div><small>{stages.find((stage) => stage.key === record.stage)?.label ?? record.stage}</small></div>)}
-        <div className="timeline-sync"><i>↻</i><span>{simple ? 'تظهر المحادثة تلقائيًا في ملف العميل' : 'تتزامن الرسائل والأنشطة في ملف العميل 360°'}</span></div>
+        <div className="timeline-sync"><RotateCw size={16} strokeWidth={1.75} aria-hidden="true" /><span>{simple ? 'تظهر المحادثة تلقائيًا في ملف العميل' : 'تتزامن الرسائل والأنشطة في ملف العميل 360°'}</span></div>
       </section>
     </div>
   )

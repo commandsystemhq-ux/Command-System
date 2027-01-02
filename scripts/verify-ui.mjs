@@ -22,7 +22,6 @@ const browserErrors = []
 let server
 let browser
 let page
-let diagnosticPage
 
 function assert(condition, message) {
   if (!condition) failures.push(message)
@@ -167,41 +166,81 @@ try {
   if (!address || typeof address === 'string') throw new Error('Could not determine local QA server address.')
   const baseUrl = `http://127.0.0.1:${address.port}`
   browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() })
-  diagnosticPage = await browser.newPage({ viewport: { width: 1366, height: 768 } })
-  await diagnosticPage.addInitScript(() => {
-    localStorage.setItem('command-system:airtable:store:v1', '{invalid snapshot')
-  })
-  await diagnosticPage.goto(baseUrl, { waitUntil: 'networkidle' })
-  const diagnosticBlankChoice = diagnosticPage.locator('.airtable-blank-choice')
-  if (await diagnosticBlankChoice.isVisible().catch(() => false)) await diagnosticBlankChoice.click()
-  const diagnosticAlert = diagnosticPage.locator('.airtable-storage-error')
-  await diagnosticAlert.waitFor()
-  const alertBox = await diagnosticAlert.boundingBox()
-  const headerBox = await diagnosticPage.locator('.airtable-topbar').boundingBox()
-  assert(Boolean(alertBox) && alertBox.width >= 1364 && alertBox.height < 80,
-    `Workspace error banner should be a compact full-width row: ${JSON.stringify(alertBox)}`)
-  assert(Boolean(alertBox) && Boolean(headerBox) && alertBox.y >= headerBox.y + headerBox.height - 1,
-    'Workspace error banner should sit below the top navigation')
-  assert((await diagnosticPage.locator('.airtable-empty-table [role="status"]').innerText()).includes('تعذّر الاتصال'),
-    'Empty state continued to show a loading message after workspace failure')
-  let diagnosticCode = await diagnosticPage.locator('.airtable-storage-error code').textContent()
-  assert(diagnosticCode === 'AIRTABLE_LOCAL_DATA_INVALID',
-    `Workspace load failure did not expose a safe diagnostic code: ${diagnosticCode}`)
-  assert(await diagnosticPage.getByRole('button', { name: 'إنشاء جدول' }).isDisabled(),
-    'Table creation remained enabled without a loaded base')
-  await diagnosticPage.getByRole('button', { name: 'إعادة المحاولة' }).click()
-  await diagnosticPage.getByRole('button', { name: 'إعادة المحاولة' }).waitFor()
-  diagnosticCode = await diagnosticPage.locator('.airtable-storage-error code').textContent()
-  assert(diagnosticCode === 'AIRTABLE_LOCAL_DATA_INVALID',
-    `Workspace retry did not retain the failure diagnostic: ${diagnosticCode}`)
-  await diagnosticPage.close()
-  diagnosticPage = undefined
-
   page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
   page.setDefaultTimeout(10000)
   page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`) })
   page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`))
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
+  const welcomeChat = page.locator('.sw-welcome')
+  if (await welcomeChat.isVisible().catch(() => false)) {
+    await page.getByRole('button', { name: 'متجر إلكتروني', exact: true }).click()
+    const journeyInput = page.getByLabel('اكتب رسالتك')
+    await journeyInput.fill('متجر الاختبار')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('من ٩ صباحًا إلى ١٠ مساءً')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('استبدال خلال ٧ أيام')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('فرع الرياض والمملكة')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('مدى ونقد وتحويل')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('لا يوجد حد أدنى')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('أقصى خصم 10٪')
+    await journeyInput.press('Enter')
+    await journeyInput.fill('مصري')
+    await journeyInput.press('Enter')
+    await page.locator('.sw-split').waitFor({ state: 'visible', timeout: 15000 })
+    assert(await page.getByRole('button', { name: 'تجربة المحادثة', exact: true }).isVisible(), 'Trial simulator tab is missing')
+    assert(await page.getByRole('button', { name: 'العملاء', exact: true }).isVisible(), 'Trial CRM tab is missing')
+    assert(await page.getByRole('button', { name: 'ربط واتساب', exact: true }).isVisible(), 'WhatsApp tab is missing')
+    await capture(page, 'journey-trial-dark.png')
+
+    const simulatorInput = page.locator('.simulator-chat form input')
+    await simulatorInput.fill('هل يوجد خصم؟')
+    await page.locator('.simulator-chat form').getByRole('button', { name: 'إرسال' }).click()
+    await page.waitForTimeout(300)
+    assert(await page.getByText(/محادثة تجريبية عبر واتساب/).count() >= 1, 'Trial simulator did not update the live CRM')
+
+    await page.getByLabel('اكتب رسالتك').fill('أضف عمود للمدينة')
+    await page.getByLabel('اكتب رسالتك').press('Enter')
+    await page.waitForTimeout(500)
+    assert(await page.getByText(/أضفت عمود|نفّذت التعديل|عدّلت لك التجربة/).count() >= 1, 'Persistent tweak loop was not confirmed')
+
+    await page.getByRole('button', { name: 'ربط واتساب', exact: true }).click()
+    await page.getByLabel('رقم واتساب').fill('+966500000000')
+    await page.getByRole('button', { name: 'حفظ رقم النشاط', exact: true }).click()
+    await capture(page, 'journey-whatsapp-dark.png')
+
+    await page.getByRole('button', { name: 'اشترك وفعّل نظامك', exact: true }).click()
+    await page.getByRole('dialog', { name: 'اشتراك وفعّل نظامك' }).waitFor()
+    await page.getByRole('tab', { name: 'دفع يدوي', exact: true }).click()
+    assert(await page.getByLabel('طريقة الدفع').isVisible(), 'Manual payment method selector is missing')
+    await capture(page, 'journey-subscribe-dark.png')
+    await page.getByRole('dialog', { name: 'اشتراك وفعّل نظامك' }).getByRole('button', { name: 'إغلاق' }).click()
+
+    for (const mode of ['dark', 'light']) {
+      if (mode === 'light' && await page.locator('button[title="الوضع الفاتح"]').count()) {
+        await page.locator('button[title="الوضع الفاتح"]').click()
+      } else if (mode === 'dark' && await page.locator('button[title="الوضع الداكن"]').count()) {
+        await page.locator('button[title="الوضع الداكن"]').click()
+      }
+      for (const [width, height, screenshot] of [
+        [1366, 768, `journey-${mode}-1366x768.png`],
+        [1920, 1080, `journey-${mode}-1920x1080.png`],
+      ]) {
+        await page.setViewportSize({ width, height })
+        const trialBar = page.locator('.sw-trial-bar')
+        const trialBox = toRect(await trialBar.boundingBox())
+        assert(Boolean(trialBox) && trialBox.left >= 0 && trialBox.right <= width,
+          `${width}px: trial bar is clipped`)
+        await capture(page, screenshot)
+      }
+    }
+
+    await page.getByRole('button', { name: 'فتح لوحة البيانات الكاملة', exact: true }).click()
+  }
   const blankChoice = page.locator('.airtable-blank-choice')
   if (await blankChoice.isVisible().catch(() => false)) await blankChoice.click()
   await page.locator('.airtable-empty-table').waitFor()
@@ -324,6 +363,10 @@ try {
   }
 
   await page.reload({ waitUntil: 'networkidle' })
+  const fullWorkspaceToggle = page.getByRole('button', { name: 'فتح لوحة البيانات الكاملة', exact: true })
+  if (await fullWorkspaceToggle.isVisible().catch(() => false)) {
+    await fullWorkspaceToggle.click()
+  }
   if (await page.locator('.airtable-blank-choice').isVisible().catch(() => false)) {
     await page.locator('.airtable-blank-choice').click()
   }

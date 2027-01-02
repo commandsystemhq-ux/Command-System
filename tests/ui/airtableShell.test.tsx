@@ -10,25 +10,22 @@ async function renderApp(route: 'home' | 'admin'): Promise<string> {
 }
 
 describe('Airtable customer shell', () => {
-  it('renders only the four requested top tabs and quiet customer controls', async () => {
+  it('keeps the full Airtable workspace behind the quiet trial toggle', async () => {
     const html = await renderApp('home')
-    for (const label of ['البيانات', 'الأتمتة', 'الواجهات', 'النماذج', 'aria-label="المساعد"', 'مشاركة']) {
-      expect(html).toContain(label)
-    }
-    const navigation = html.match(/<nav class="airtable-tabs"[\s\S]*?<\/nav>/)?.[0] ?? ''
-    expect(navigation.match(/<button\b/g)).toHaveLength(4)
-    for (const jargon of ['P0', 'P1', 'P2', 'P3', 'P4', 'Sandbox', 'RLS', 'E2B']) {
-      expect(html).not.toContain(jargon)
-    }
-    expect(html).toContain('airtable-assistant whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0')
-    expect(html).toContain('airtable-share whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0')
-    expect(html).toContain('airtable-base-name-label')
+    expect(html).toContain('تجربة المحادثة')
+    expect(html).toContain('العملاء')
+    expect(html).toContain('ربط واتساب')
+    expect(html).not.toContain('airtable-tabs')
+    expect(html).not.toContain('airtable-grid-row')
   })
 
-  it('renders a clean empty state without sample tables or records', async () => {
+  it('renders a clean trial workspace without sample tables or records', async () => {
     const html = await renderApp('home')
-    expect(html).toContain('ابدأ بجدول فارغ')
-    expect(html).toContain('إنشاء جدول')
+    expect(html).toContain('تجربة المحادثة')
+    expect(html).toContain('العملاء')
+    expect(html).toContain('ربط واتساب')
+    expect(html).toContain('فتح لوحة البيانات الكاملة')
+    expect(html).toContain('اشترك وفعّل نظامك')
     expect(html).not.toContain('airtable-grid-row')
     expect(html).not.toContain('airtable-table-list')
     expect(html).not.toContain('class="airtable-kpis"')

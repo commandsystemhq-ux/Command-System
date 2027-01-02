@@ -39,10 +39,10 @@ async function renderAfterSuspense(element: ReturnType<typeof createElement>): P
 }
 
 describe('customer shell at /', () => {
-  it('opens on a calm first-start choice with no sidebar, no badges, and no jargon', () => {
+  it('opens on a calm first-start chat with no sidebar, no badges, and no jargon', () => {
     const html = renderToString(createElement(App, { route: 'home' }))
-    expect(html).toContain('إيه النظام اللي عايز تبنيه؟')
-    expect(html).toContain('أو افتح جدول فاضي')
+    expect(html).toContain('إيه النظام اللي حابب نبنيه لشغلك؟')
+    expect(html).toContain('متجر إلكتروني')
     expect(html).not.toContain('class="sidebar"')
     expect(html).not.toContain('<aside')
     expect(html).not.toContain('P0')
@@ -50,26 +50,24 @@ describe('customer shell at /', () => {
     expectNoJargon(html)
   })
 
-  it('shows the four clean top tabs and spreadsheet once the system is ready', async () => {
+  it('shows the three trial tabs once the system is ready', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    expect(html).toContain('البيانات')
-    expect(html).toContain('الأتمتة')
-    expect(html).toContain('الواجهات')
-    expect(html).toContain('النماذج')
-    expect(html).toContain('aria-label="المساعد"')
-    expect(html).toContain('ابدأ بجدول فارغ')
-    expect(html).not.toContain('إضافة صف')
-    expect(html).toContain('role="tab" aria-selected="true"')
+    expect(html).toContain('تجربة المحادثة')
+    expect(html).toContain('العملاء')
+    expect(html).toContain('ربط واتساب')
+    expect(html).toContain('فتح لوحة البيانات الكاملة')
+    expect(html).toContain('اشترك وفعّل نظامك')
     expect(html).not.toContain('class="sidebar"')
     expectNoJargon(html)
   })
 
-  it('starts with an empty base and does not render sample tables or records', async () => {
+  it('starts the trial with an empty CRM and no sample records', async () => {
     const html = await renderAfterSuspense(createElement(App, { route: 'home', initialPhase: 'ready' }))
-    expect(html).toContain('أنشئ جدولك الأول')
-    expect(html).toContain('إنشاء جدول')
-    expect(html).not.toContain('airtable-table-list')
-    expect(html).not.toContain('airtable-grid-row')
+    expect(html).toContain('تجربة المحادثة')
+    expect(html).toContain('0')
+    expect(html).toContain('عملاء')
+    expect(html).not.toContain('عميل تجريبي')
+    expect(html).not.toContain('مرحبًا، هل عندكم موعد')
   })
 
   it('building phase shows only the calm progress line, never the workspace', () => {

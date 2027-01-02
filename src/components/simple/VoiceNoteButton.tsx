@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Mic, Square } from 'lucide-react'
 import type { ArabicDialect } from '../../lib/brain/systemBlueprint'
 
 type SpeechResultEvent = Event & { results: ArrayLike<ArrayLike<{ transcript: string }>> }
@@ -77,7 +78,9 @@ export function VoiceNoteButton({ dialect, disabled, onTranscript, onUnavailable
       aria-label={listening ? 'إيقاف التسجيل' : 'رسالة صوتية'}
       title={listening ? 'إيقاف التسجيل' : 'رسالة صوتية'}
     >
-      {listening ? '■' : '🎙'}
+      {listening
+        ? <Square size={16} strokeWidth={1.75} aria-hidden="true" />
+        : <Mic size={16} strokeWidth={1.75} aria-hidden="true" />}
     </button>
   )
 }

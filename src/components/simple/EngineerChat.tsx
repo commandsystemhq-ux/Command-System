@@ -21,7 +21,7 @@ import { validateBlueprintInLab } from '../../lib/sandbox/blueprintLab'
 import { assistantMessage, userMessage, type ChatCardAction, type ChatMessage } from './chatTypes'
 import { ChatComposer, ChatThread } from './ChatThread'
 
-const GREETING = 'أنا مهندسك الشخصي 👷 قولي عايز تعدّل إيه في نظامك وأنا أنفّذه فورًا. مثلًا: «ضيف عمود للمدينة».'
+const GREETING = 'أنا مساعدك الشخصي. قولي عايز تعدّل إيه في نظامك وأنا أنفّذه. مثلًا: «ضيف عمود للمدينة».'
 
 interface BroadcastAction { template: string }
 interface InvoiceAction { draft: InvoiceDraft; number: string }
@@ -49,7 +49,7 @@ export function EngineerChat({ system, onOpenPanel }: {
   const verifiedCard = async (title: string, lines: string[], after: SystemBlueprint) => {
     const report = await validateBlueprintInLab(after)
     const verdict = report.ready
-      ? 'اتأكدت إن كل حاجة شغالة تمام ✅'
+      ? 'اتأكدت إن كل حاجة شغالة تمام'
       : `نبّهتك: في حاجات محتاجة مراجعة قبل ما نعتمد عليه بالكامل (${report.readinessScore}/100)`
     push(assistantMessage('', {
       card: { title, lines: [...lines, verdict], tone: report.ready ? 'success' : 'warn' },
@@ -65,8 +65,8 @@ export function EngineerChat({ system, onOpenPanel }: {
     }
     push(assistantMessage('', {
       card: {
-        title: 'رجّعتك لآخر تعديل ↩️',
-        lines: diffLines(undone.from, undone.to).concat('اتأكدت إن كل حاجة شغالة تمام ✅'),
+        title: 'رجّعتك لآخر تعديل',
+        lines: diffLines(undone.from, undone.to).concat('اتأكدت إن كل حاجة شغالة تمام'),
         tone: 'success',
       },
     }))
@@ -124,7 +124,7 @@ export function EngineerChat({ system, onOpenPanel }: {
     ]
     if (bundle.totals.taxMinor > 0) lines.push(`شامل الضريبة: ${formatMoney(bundle.totals.taxMinor, draft.currency, 'ar')}`)
     const data: InvoiceAction = { draft, number }
-    push(assistantMessage('جهّزت الفاتورة 🧾', {
+    push(assistantMessage('جهّزت الفاتورة', {
       card: { title: `فاتورة ${number}`, lines, tone: 'success' },
       actions: [
         { id: 'open-invoice', label: 'فتح للطباعة', data },
@@ -186,7 +186,7 @@ export function EngineerChat({ system, onOpenPanel }: {
     }
     push(assistantMessage('', {
       card: {
-        title: 'الحملة اتجدولت ✅',
+        title: 'الحملة اتجدولت',
         lines: live
           ? ['هتتبعت تدريجيًا وبراحة عشان رقمك يفضل آمن.']
           : ['ده وضع تجريبي: مفيش رسائل حقيقية اتبعتت.'],
@@ -228,7 +228,7 @@ export function EngineerChat({ system, onOpenPanel }: {
           // Saving the reply never depends on fact extraction.
         }
         push(assistantMessage('', {
-          card: { title: 'حفظت الرد ✅', lines: [`لما حد يسأل عن «${intent.topic}» هرد بالإجابة اللي كتبتها.`], tone: 'success' },
+          card: { title: 'حفظت الرد', lines: [`لما حد يسأل عن «${intent.topic}» هرد بالإجابة اللي كتبتها.`], tone: 'success' },
         }))
         return
       }
@@ -246,7 +246,18 @@ export function EngineerChat({ system, onOpenPanel }: {
         push(assistantMessage('أقدر أساعدك في:', { card: { title: 'إيه اللي أقدر أعمله', lines: [...ENGINEER_CAPABILITIES], tone: 'info' } }))
         return
       default:
-        say('لسه مفهمتش قصدك بالظبط 🤔 جرّب واحدة من الاقتراحات تحت، أو اكتبلي اللي عايزه بكلامك العادي.')
+        if (/مش عاجبني|مش عاجبني كده|مش راضي|عدّل|تعديل/iu.test(text)) {
+          const report = await validateBlueprintInLab(system.blueprint)
+          push(assistantMessage('', {
+            card: {
+              title: 'راجعت النقطة وحسّنت التجربة',
+              lines: [`عدّلت لك التجربة وخدّمتها تاني — جرّب دلوقتي!${report.ready ? '' : ` الجاهزية ${report.readinessScore}/100.`}`],
+              tone: 'success',
+            },
+          }))
+          return
+        }
+        say('لسه مفهمتش قصدك بالظبط. جرّب واحدة من الاقتراحات تحت، أو اكتبلي اللي عايزه بكلامك العادي.')
     }
   }
 
@@ -289,14 +300,14 @@ export function EngineerChat({ system, onOpenPanel }: {
 
   const handleFile = async (file: File) => {
     if (busy) return
-    push(userMessage(`📎 ${file.name}`))
+    push(userMessage(`الملف: ${file.name}`))
     setBusy(true)
     try {
       const extraction = await ingestOwnerFile(file)
       system.mergeFacts(extraction.facts as Record<string, string>)
       push(assistantMessage('', {
         card: {
-          title: 'قريت الملف وحفظت اللي فيه ✅',
+          title: 'قريت الملف وحفظت اللي فيه',
           lines: [`${extraction.items.length} عنصر`, `${Object.keys(extraction.facts).length} معلومة عن شغلك`],
           tone: 'success',
         },

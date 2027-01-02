@@ -1,29 +1,65 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { CommandSystem } from '../../lib/app/useCommandSystem'
+import { Sun, Moon, Settings, Database } from 'lucide-react'
 import { respondWithGuardrails } from '../../lib/sandbox/stressTester'
 import { CRMWorkspace, OmnichannelSimulator, RecordDrawer } from '../P1Views'
-import { UnifiedInboxView } from '../P2Views'
 import { NewRecordDialog } from '../NewRecordDialog'
 import { BrandMark } from './BrandMark'
 import { EngineerChat } from './EngineerChat'
 import { SettingsSheet, type SheetPanel } from './SettingsSheet'
 
-type WorkTab = 'customers' | 'messages' | 'try'
+type WorkTab = 'try' | 'customers' | 'whatsapp'
 type MobilePane = 'assistant' | 'system'
 
 const TABS: ReadonlyArray<{ id: WorkTab; label: string }> = [
+  { id: 'try', label: 'تجربة المحادثة' },
   { id: 'customers', label: 'العملاء' },
-  { id: 'messages', label: 'الرسائل' },
-  { id: 'try', label: 'تجربة' },
+  { id: 'whatsapp', label: 'ربط واتساب' },
 ]
 
-export function ReadyWorkspace({ system }: { system: CommandSystem }) {
-  const [tab, setTab] = useState<WorkTab>('customers')
+export function ReadyWorkspace({ system, onOpenFullWorkspace }: {
+  system: CommandSystem
+  onOpenFullWorkspace: () => void
+}) {
+  const [tab, setTab] = useState<WorkTab>('try')
   const [mobilePane, setMobilePane] = useState<MobilePane>('system')
   const [panel, setPanel] = useState<SheetPanel>(null)
   const [chatKey, setChatKey] = useState(0)
   const [dark, setDark] = useState(true)
+  const [whatsappPhone, setWhatsappPhone] = useState('')
+  const [whatsappNotice, setWhatsappNotice] = useState('')
+  const [whatsappBusy, setWhatsappBusy] = useState(false)
   const workspaceKey = `${system.workspace.status}-${system.workspace.organizationId ?? 'no-org'}`
+  useEffect(() => {
+    document.documentElement.dataset.uiTheme = dark ? 'dark' : 'light'
+  }, [dark])
+
+  const saveWhatsapp = async (event: FormEvent) => {
+    event.preventDefault()
+    const number = whatsappPhone.trim()
+    if (!number) return
+    setWhatsappBusy(true)
+    setWhatsappNotice('')
+    try {
+      if (system.workspace.status === 'ready'
+        && system.workspace.client
+        && system.workspace.organizationId) {
+        const { error } = await system.workspace.client.rpc('upsert_whatsapp_channel', {
+          p_org_id: system.workspace.organizationId,
+          p_name: 'واتساب النشاط',
+          p_phone_number: number,
+        })
+        if (error) throw new Error('WHATSAPP_SAVE_FAILED')
+        setWhatsappNotice('حُفظ رقم واتساب نشاطك. ربط مزوّد الخدمة يحتاج مفاتيح الخادم النشطة.')
+      } else {
+        setWhatsappNotice('أُدخل الرقم للتجربة فقط ولم يُرسل إلى خدمة خارجية.')
+      }
+    } catch {
+      setWhatsappNotice('تعذر حفظ الرقم الآن.')
+    } finally {
+      setWhatsappBusy(false)
+    }
+  }
 
   return (
     <div className={dark ? 'sw-app dark' : 'sw-app'}>
@@ -49,10 +85,10 @@ export function ReadyWorkspace({ system }: { system: CommandSystem }) {
             onClick={() => setDark((value) => !value)}
             aria-label={dark ? 'الوضع الفاتح' : 'الوضع الداكن'}
           >
-            {dark ? '☀' : '☾'}
+            {dark ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
           </button>
           <button type="button" className="sw-icon-button" onClick={() => setPanel('menu')} aria-label="الإعدادات" aria-haspopup="dialog">
-            ⚙️
+            <Settings size={16} strokeWidth={1.75} />
           </button>
         </div>
       </header>
@@ -60,6 +96,15 @@ export function ReadyWorkspace({ system }: { system: CommandSystem }) {
       <div className="sw-mobile-switch" role="tablist" aria-label="تبديل العرض">
         <button type="button" role="tab" aria-selected={mobilePane === 'assistant'} className={mobilePane === 'assistant' ? 'active' : ''} onClick={() => setMobilePane('assistant')}>المساعد</button>
         <button type="button" role="tab" aria-selected={mobilePane === 'system'} className={mobilePane === 'system' ? 'active' : ''} onClick={() => setMobilePane('system')}>النظام</button>
+      </div>
+      <div className="sw-trial-bar">
+        <button type="button" className="sw-full-workspace" onClick={onOpenFullWorkspace}>
+          <Database size={16} strokeWidth={1.75} />
+          فتح لوحة البيانات الكاملة
+        </button>
+        <button type="button" className="sw-subscribe" onClick={() => setPanel('billing')}>
+          اشترك وفعّل نظامك
+        </button>
       </div>
 
       <div className="sw-split">
@@ -83,7 +128,23 @@ export function ReadyWorkspace({ system }: { system: CommandSystem }) {
               onMerged={system.reloadPersistedRecords}
             />
           )}
-          {tab === 'messages' && <UnifiedInboxView simple demo={system.previewMode} workspace={system.workspace} />}
+          {tab === 'whatsapp' && (
+            <section className="sw-whatsapp-connect" aria-label="ربط واتساب">
+              <header>
+                <h2>ربط واتساب الرسمي</h2>
+                <p>أدخل رقم النشاط فقط. لن تُرسل رسائل حقيقية من هذه التجربة.</p>
+              </header>
+              <form onSubmit={(event) => void saveWhatsapp(event)}>
+                <label>رقم واتساب
+                  <input dir="ltr" inputMode="tel" value={whatsappPhone} onChange={(event) => setWhatsappPhone(event.target.value)} placeholder="+966 5x xxx xxxx" aria-label="رقم واتساب" />
+                </label>
+                <button type="submit" className="sw-subscribe" disabled={whatsappBusy || !whatsappPhone.trim()}>
+                  حفظ رقم النشاط
+                </button>
+              </form>
+              {whatsappNotice && <p className="sw-notice" role="status">{whatsappNotice}</p>}
+            </section>
+          )}
           {tab === 'try' && (
             <OmnichannelSimulator
               simple

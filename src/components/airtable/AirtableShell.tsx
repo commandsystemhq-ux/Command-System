@@ -71,7 +71,12 @@ const TOP_TABS: ReadonlyArray<{ id: TopTab; label: string }> = [
 ]
 const TOP_TAB_ITEMS = TOP_TABS.map(({ id, label }) => ({ value: id, label, content: null }))
 
-export function AirtableShell({ system }: { system: CommandSystem }) {
+export interface AirtableShellProps {
+  system: CommandSystem
+  onReturnToTrial?: () => void
+}
+
+export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
   const [tab, setTab] = useState<TopTab>('data')
   const [activeBaseId, setActiveBaseId] = useState(() => {
     if (typeof window === 'undefined') return 'base-default'
@@ -510,6 +515,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
         </nav>
 
         <div className="airtable-top-actions">
+          {onReturnToTrial && <Button variant="ghost" onClick={onReturnToTrial}>عودة إلى التجربة</Button>}
           <span className="airtable-save">تم الحفظ</span>
           <IconButton icon={Undo2} label="تراجع Ctrl+Z" disabled={!historyState.canUndo} onClick={() => window.dispatchEvent(new Event('airtable:undo'))} />
           <IconButton icon={Redo2} label="إعادة Ctrl+Shift+Z" disabled={!historyState.canRedo} onClick={() => window.dispatchEvent(new Event('airtable:redo'))} />

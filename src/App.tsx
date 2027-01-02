@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { SimpleWorkspace } from './components/SimpleWorkspace'
 import { AirtableShell } from './components/airtable/AirtableShell'
 import { useAppRoute, type AppRoute } from './lib/app/route'
 import { useCommandSystem, type SystemPhase } from './lib/app/useCommandSystem'
@@ -22,7 +23,7 @@ function WorkspaceApp({ route, initialPhase }: AppProps) {
       </Suspense>
     )
   }
-  return <AirtableShell system={system} />
+  return <SimpleWorkspace system={system} FullWorkspace={AirtableShell} />
 }
 
 function App({ route, initialPhase }: AppProps = {}) {

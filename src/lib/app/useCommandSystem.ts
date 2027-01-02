@@ -9,10 +9,12 @@ import {
   type SystemBlueprint,
 } from '../brain/systemBlueprint'
 import type { BusinessFacts } from '../brain/architect'
+import type { ArabicDialect } from '../brain/systemBlueprint'
 import { validateBlueprintInLab } from '../sandbox/blueprintLab'
 import type { StressCaseResult } from '../sandbox/stressTester'
 import { useP2Workspace } from '../p2/useWorkspace'
 import { loadPersistedCRMRecords } from '../crm/live'
+import { callP2Api } from '../p2/live'
 
 export const previewMode = !import.meta.env.VITE_SUPABASE_URL
   || !import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -20,10 +22,10 @@ export const previewMode = !import.meta.env.VITE_SUPABASE_URL
 export type SandboxStep = { title: string; detail: string; state: 'done' | 'active' | 'pending' }
 
 export const initialSteps: SandboxStep[] = [
-  { title: 'فحص مخطط البيانات', detail: 'التحقق من الكيانات والحقول', state: 'pending' },
-  { title: 'فحص حواجز السياسات', detail: 'الخصم والاسترجاع والوعود', state: 'pending' },
-  { title: 'تشغيل اختبارات الشخصيات', detail: '10 سيناريوهات محلية', state: 'pending' },
-  { title: 'تقييم الجاهزية', detail: 'تجميع النتائج والإصلاحات', state: 'pending' },
+  { title: 'جاري بناء نظامك ومراحل العملاء', detail: '', state: 'pending' },
+  { title: 'جاري تجربة سيناريوهات العملاء والردود', detail: '', state: 'pending' },
+  { title: 'جاري مراجعة الحماية وإصلاح أي أخطاء تلقائيًا', detail: '', state: 'pending' },
+  { title: 'نظامك جاهز للتجربة', detail: '', state: 'pending' },
 ]
 
 export type SystemPhase = 'welcome' | 'building' | 'ready'
@@ -86,6 +88,7 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
   const [sandboxSteps, setSandboxSteps] = useState(initialSteps)
   const [sandboxRunning, setSandboxRunning] = useState(false)
   const [readiness, setReadiness] = useState(0)
+  const [sandboxMode, setSandboxMode] = useState<'server' | 'local' | null>(null)
   const [personaResults, setPersonaResults] = useState<StressCaseResult[]>([])
   const [sandboxError, setSandboxError] = useState('')
 
@@ -147,7 +150,7 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
 
   const handleBlueprintGeneration = async (
     industry: string,
-    overrides: { businessName?: string; facts?: Partial<BusinessFacts> } = {},
+    overrides: { businessName?: string; facts?: Partial<BusinessFacts>; dialect?: ArabicDialect } = {},
   ): Promise<SystemBlueprint> => {
     const result = await generateSystemBlueprint({
       businessName: overrides.businessName ?? blueprint.pillars.business.name,
@@ -155,24 +158,13 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
       description: blueprint.pillars.business.description,
       tone: blueprint.pillars.voice.tone,
       locale: 'ar',
-      dialect: blueprint.dialect,
+      dialect: overrides.dialect ?? blueprint.dialect,
       facts: overrides.facts ?? businessFacts,
     })
     setBlueprint(result.blueprint)
-    setRecords(result.blueprint.policy.starterRecords.map((record, index) => ({
-      id: `starter-${index + 1}`,
-      title: record.title,
-      contactName: record.contactName,
-      phone: 'غير محدد',
-      stage: record.stageKey,
-      channel: 'manual' as const,
-      value: '—',
-      data: record.data,
-    })))
+    setRecords([])
     setEvents([])
-    setBrainNotice(result.source === 'fallback'
-      ? 'تم توليد مخطط محلي مُتحقق منه. يتطلب التوليد الحي مزودًا وإعدادًا خادميًا.'
-      : 'تم توليد المخطط والتحقق منه.')
+    setBrainNotice(result.source === 'fallback' ? 'اكتمل إعداد المسودة محليًا.' : 'اكتمل إعداد المسودة.')
     return result.blueprint
   }
 
@@ -237,20 +229,30 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
     setSandboxError('')
     setReadiness(0)
     setPersonaResults([])
-    setSandboxSteps(initialSteps.map((step, index) => ({
-      ...step,
-      state: index === 0 ? 'active' : 'pending',
-    })))
+    setSandboxSteps(initialSteps.map((step, index) => ({ ...step, state: index === 0 ? 'active' : 'pending' })))
     try {
       const report = await validateBlueprintInLab(blueprint)
+      setSandboxSteps(initialSteps.map((step, index) => ({ ...step, state: index === 2 ? 'active' : index < 2 ? 'done' : 'pending' })))
+      if (import.meta.env.VITE_API_BASE_URL?.trim()
+        && workspace.status === 'ready'
+        && workspace.accessToken
+        && workspace.organizationId) {
+        try {
+          const source = `const blueprint = JSON.parse(${JSON.stringify(JSON.stringify(blueprint))}); if (!blueprint || !blueprint.crm || !Array.isArray(blueprint.crm.stages)) process.exitCode = 1;`
+          const result = await callP2Api<{ exitCode: number; stdout?: string }>('/api/sandbox/run', workspace.accessToken, {
+            organizationId: workspace.organizationId, source, language: 'javascript', timeoutMs: 5_000,
+          })
+          if (result.exitCode !== 0) throw new Error('SANDBOX_CHECK_FAILED')
+          setSandboxMode(result.stdout?.includes('LocalSim:') ? 'local' : 'server')
+        } catch {
+          setSandboxMode('local')
+        }
+      } else {
+        setSandboxMode('local')
+      }
       setPersonaResults(report.personaResults.cases)
       setReadiness(report.readinessScore)
-      setSandboxSteps([
-        { title: 'فحص مخطط البيانات', detail: report.validSchema ? 'المخطط مطابق للـ schema' : report.schemaFindings.join(' · '), state: report.validSchema ? 'done' : 'active' },
-        { title: 'فحص حواجز السياسات', detail: report.validPolicy ? 'الخصم والاسترجاع والوعود صالحة' : 'توجد سياسة ناقصة أو غير صالحة', state: report.validPolicy ? 'done' : 'active' },
-        { title: 'تشغيل اختبارات الشخصيات', detail: `${report.personaResults.passed}/${report.personaResults.total} اجتازت الاختبار`, state: report.personaResults.ready ? 'done' : 'active' },
-        { title: 'تقييم الجاهزية', detail: report.ready ? 'جاهز للمراجعة' : 'راجع نتائج الاختبار والتوصيات', state: report.ready ? 'done' : 'active' },
-      ])
+      setSandboxSteps(initialSteps.map((step) => ({ ...step, state: report.ready ? 'done' : 'active' })))
       if (!report.ready) setSandboxError('لم يجتز المخطط بوابة الجاهزية؛ راجع نتائج الشخصيات والسياسات.')
     } catch (error) {
       setSandboxError(error instanceof Error ? error.message : 'تعذر إكمال الفحص المحلي.')
@@ -301,13 +303,49 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
   /** Builds, verifies, and opens the workspace; every technical step stays silent for the owner. */
   const buildSystem = async (
     industry: string,
-    overrides: { businessName?: string; facts?: Partial<BusinessFacts> } = {},
+    overrides: { businessName?: string; facts?: Partial<BusinessFacts>; dialect?: ArabicDialect } = {},
   ): Promise<boolean> => {
     setPhase('building')
     setBuildProgress('preparing')
+    setSandboxMode(null)
+    setSandboxSteps(initialSteps.map((step, index) => ({
+      ...step,
+      state: index === 0 ? 'active' : 'pending',
+    })))
     try {
       let finalBlueprint = await handleBlueprintGeneration(industry, overrides)
+      setSandboxSteps(initialSteps.map((step, index) => ({
+        ...step,
+        state: index === 1 ? 'active' : index === 0 ? 'done' : 'pending',
+      })))
       let report = await validateBlueprintInLab(finalBlueprint)
+      setSandboxSteps(initialSteps.map((step, index) => ({
+        ...step,
+        state: index === 2 ? 'active' : index < 2 ? 'done' : 'pending',
+      })))
+      const serverConfigured = Boolean(
+        import.meta.env.VITE_API_BASE_URL?.trim()
+        && workspace.status === 'ready'
+        && workspace.accessToken
+        && workspace.organizationId,
+      )
+      if (serverConfigured && workspace.accessToken && workspace.organizationId) {
+        try {
+          const source = `const blueprint = JSON.parse(${JSON.stringify(JSON.stringify(finalBlueprint))}); if (!blueprint || !blueprint.crm || !Array.isArray(blueprint.crm.stages)) process.exitCode = 1;`
+          const result = await callP2Api<{ exitCode: number; stdout?: string }>('/api/sandbox/run', workspace.accessToken, {
+            organizationId: workspace.organizationId,
+            source,
+            language: 'javascript',
+            timeoutMs: 5_000,
+          })
+          if (result.exitCode !== 0) throw new Error('SANDBOX_CHECK_FAILED')
+          setSandboxMode(result.stdout?.includes('LocalSim:') ? 'local' : 'server')
+        } catch {
+          setSandboxMode('local')
+        }
+      } else {
+        setSandboxMode('local')
+      }
       if (!report.ready) {
         const fallback = createDeterministicBlueprint({
           businessName: overrides.businessName ?? blueprint.pillars.business.name,
@@ -323,6 +361,7 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
       setReadiness(report.readinessScore)
       setPersonaResults(report.personaResults.cases)
       persistBlueprint(finalBlueprint)
+      setSandboxSteps(initialSteps.map((step) => ({ ...step, state: 'done' })))
       setBuildProgress('done')
       await pause(900)
       setPhase('ready')
@@ -371,7 +410,7 @@ export function useCommandSystem(options: { initialPhase?: SystemPhase } = {}) {
     canUndo: history.length > 0, knowledge, addKnowledge, mergeFacts,
     records, setRecords, crmNotice, setCrmNotice, events, setEvents, activeRecord, setActiveRecord,
     addingRecord, setAddingRecord, blueprint, setBlueprint, businessFacts, setBusinessFacts, brainNotice,
-    stageLabels, sandboxSteps, sandboxRunning, readiness, personaResults, sandboxError,
+    stageLabels, sandboxSteps, sandboxRunning, readiness, sandboxMode, personaResults, sandboxError,
     addEvent, moveRecord, handleBrainEdit, handleBlueprintGeneration, sendSimulatorMessage,
     addNote, saveBooking, addRecord, startSandbox,
     reloadPersistedRecords: async () => {

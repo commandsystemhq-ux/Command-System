@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Paperclip } from 'lucide-react'
 import { SUPPORTED_UPLOAD_ACCEPT } from '../../lib/app/ingestFile'
 
 export function FileAttachButton({ disabled, onFile }: { disabled?: boolean; onFile: (file: File) => void }) {
@@ -13,7 +14,7 @@ export function FileAttachButton({ disabled, onFile }: { disabled?: boolean; onF
         aria-label="إرفاق ملف"
         title="إرفاق ملف (PDF أو قائمة أسعار)"
       >
-        📎
+        <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <input
         ref={input}

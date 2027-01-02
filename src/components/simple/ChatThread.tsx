@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FormEvent } from 'react'
+import { ArrowUp, LoaderCircle } from 'lucide-react'
 import type { ArabicDialect } from '../../lib/brain/systemBlueprint'
 import type { ChatCardAction, ChatMessage } from './chatTypes'
 import { FileAttachButton } from './FileAttachButton'
@@ -33,7 +34,7 @@ export function ChatThread({ messages, busy, onAction }: {
           )}
         </div>
       ))}
-      {busy && <div className="sw-bubble assistant"><p className="sw-typing" aria-label="يكتب"><i /><i /><i /></p></div>}
+      {busy && <div className="sw-bubble assistant"><p className="sw-typing" aria-label="يكتب"><LoaderCircle size={16} strokeWidth={1.75} /> جاري تجهيز الرد</p></div>}
       <div ref={end} />
     </div>
   )
@@ -70,7 +71,7 @@ export function ChatComposer({ value, onChange, onSend, placeholder, disabled, d
         onTranscript={(text) => onChange(value ? `${value} ${text}` : text)}
         onUnavailable={onVoiceUnavailable}
       />
-      <button type="submit" className="sw-send" disabled={disabled || !value.trim()} aria-label="إرسال">↑</button>
+      <button type="submit" className="sw-send" disabled={disabled || !value.trim()} aria-label="إرسال"><ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" /></button>
     </form>
   )
 }
