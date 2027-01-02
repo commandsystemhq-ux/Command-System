@@ -1,12 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   ChevronDown,
   Command,
-  Code2,
   Copy,
   Database,
   Download,
-  LogOut,
   Moon,
   Plus,
   Settings,
@@ -20,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import type { CommandSystem } from '../../lib/app/useCommandSystem'
+import { Button, Dialog, IconButton, Menu, Tabs } from '../ui'
 const DataGridView = lazy(() => import('./DataGridView').then((module) => ({ default: module.DataGridView })))
 const AutomationsTab = lazy(() => import('./AutomationsTab').then((module) => ({ default: module.AutomationsTab })))
 const InterfacesTab = lazy(() => import('./InterfacesTab').then((module) => ({ default: module.InterfacesTab })))
@@ -34,6 +33,7 @@ import {
   type AirtableStoreContext,
 } from '../../lib/airtable/store'
 import './airtable.css'
+import '../ui/tokens.css'
 
 type TopTab = 'data' | 'automations' | 'interfaces' | 'forms'
 type Workspace = { id: string; name: string }
@@ -69,6 +69,7 @@ const TOP_TABS: ReadonlyArray<{ id: TopTab; label: string }> = [
   { id: 'interfaces', label: 'الواجهات' },
   { id: 'forms', label: 'النماذج' },
 ]
+const TOP_TAB_ITEMS = TOP_TABS.map(({ id, label }) => ({ value: id, label, content: null }))
 
 export function AirtableShell({ system }: { system: CommandSystem }) {
   const [tab, setTab] = useState<TopTab>('data')
@@ -125,8 +126,6 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
     if (typeof window === 'undefined') return 'اسم الشركة'
     return bases.find((base) => base.id === activeBaseId)?.name ?? window.localStorage.getItem('command-system:airtable-base') ?? 'اسم الشركة'
   })
-  const [baseMenu, setBaseMenu] = useState(false)
-  const [accountMenu, setAccountMenu] = useState(false)
   const [apiDocsOpen, setApiDocsOpen] = useState(false)
   const [editingBase, setEditingBase] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
@@ -286,7 +285,6 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
     })
     setActiveWorkspaceId(base.workspaceId)
     setBaseHomeOpen(false)
-    setBaseMenu(false)
     if (typeof window !== 'undefined') window.localStorage.setItem('command-system:airtable:active-base:v1', base.id)
   }
   const createBase = async (name = 'قاعدة جديدة', workspaceId = activeWorkspaceId) => {
@@ -434,7 +432,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
 
   if (!entered) {
     return (
-      <main className={dark ? 'airtable-app dark' : 'airtable-app'} style={{ '--at-accent': activeBase?.color ?? '#00d4ff' } as CSSProperties}>
+      <main className={dark ? 'airtable-app dark' : 'airtable-app'}>
         <section className="airtable-welcome" aria-label="بداية جديدة">
           <div className="airtable-welcome-mark"><Command size={25} aria-label="Command System" /></div>
           <h1>إيه النظام اللي عايز تبنيه؟</h1>
@@ -461,10 +459,10 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
   }
 
   return (
-    <main className={dark ? 'airtable-app dark' : 'airtable-app'} style={{ '--at-accent': activeBase?.color ?? '#00d4ff' } as CSSProperties}>
+    <main className={dark ? 'airtable-app dark' : 'airtable-app'}>
       <header className="airtable-topbar">
         <div className="airtable-brand">
-          <button type="button" className="airtable-logo" aria-label="فتح مساحات العمل والقواعد" onClick={() => setBaseHomeOpen(true)} style={{ background: activeBase?.color }}><Database size={17} /></button>
+          <button type="button" className="airtable-logo" aria-label="فتح مساحات العمل والقواعد" onClick={() => setBaseHomeOpen(true)}><Database size={17} /></button>
           {editingBase ? (
             <input
               className="airtable-base-name-input"
@@ -475,56 +473,66 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
               aria-label="اسم قاعدة العمل"
             />
           ) : (
-            <button type="button" className="airtable-base-name whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0" onClick={() => setBaseMenu((value) => !value)}>
-              <span className="airtable-base-name-label">{baseName}</span><ChevronDown size={14} />
-            </button>
-          )}
-          {baseMenu && (
-            <div className="airtable-header-popover base-popover" role="menu">
-              <button type="button" onClick={() => { setBaseHomeOpen(true); setBaseMenu(false) }}>مساحات العمل والقواعد</button>
-              <button type="button" onClick={() => { setEditingBase(true); setBaseMenu(false) }}>إعادة تسمية القاعدة</button>
-              <button type="button" onClick={() => duplicateBase(activeBase)}>تكرار القاعدة</button>
-              <button type="button" onClick={() => exportBase(activeBase)}>تصدير JSON</button>
-            </div>
+            <Menu
+              trigger={<button type="button" className="airtable-base-name whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0">
+                <span className="airtable-base-name-label">{baseName}</span><ChevronDown size={16} strokeWidth={1.75} />
+              </button>}
+              items={[
+                { label: 'مساحات العمل والقواعد', onSelect: () => setBaseHomeOpen(true) },
+                { label: 'إعادة تسمية القاعدة', onSelect: () => setEditingBase(true) },
+                { label: 'تكرار القاعدة', onSelect: () => duplicateBase(activeBase) },
+                { label: 'تصدير JSON', onSelect: () => exportBase(activeBase) },
+              ]}
+            />
           )}
         </div>
 
         <nav className="airtable-tabs" aria-label="التطبيقات">
-          {TOP_TABS.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={tab === item.id ? 'active' : undefined}
-              aria-current={tab === item.id ? 'page' : undefined}
-              onClick={() => setTab(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
+          <Tabs
+            items={TOP_TAB_ITEMS}
+            value={tab}
+            onValueChange={(value) => {
+              const nextTab = TOP_TABS.find((item) => item.id === value)
+              if (nextTab) setTab(nextTab.id)
+            }}
+            listOnly
+            ariaLabel="التطبيقات"
+          />
         </nav>
 
         <div className="airtable-top-actions">
           <span className="airtable-save">تم الحفظ</span>
-          <button type="button" className="airtable-icon" title="تراجع Ctrl+Z" aria-label="تراجع" disabled={!historyState.canUndo} onClick={() => window.dispatchEvent(new Event('airtable:undo'))}><Undo2 size={15} /></button>
-          <button type="button" className="airtable-icon" title="إعادة Ctrl+Shift+Z" aria-label="إعادة" disabled={!historyState.canRedo} onClick={() => window.dispatchEvent(new Event('airtable:redo'))}><Redo2 size={15} /></button>
-          <button type="button" className="airtable-icon" title={dark ? 'الوضع الفاتح' : 'الوضع الداكن'} onClick={toggleTheme}>
-            {dark ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-          <button type="button" className={`airtable-assistant whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0${assistantOpen ? ' active' : ''}`} aria-label="المساعد" title="المساعد" onClick={() => setAssistantOpen((value) => !value)}>
-            <Sparkles size={15} /> المساعد
-          </button>
+          <IconButton icon={Undo2} label="تراجع Ctrl+Z" disabled={!historyState.canUndo} onClick={() => window.dispatchEvent(new Event('airtable:undo'))} />
+          <IconButton icon={Redo2} label="إعادة Ctrl+Shift+Z" disabled={!historyState.canRedo} onClick={() => window.dispatchEvent(new Event('airtable:redo'))} />
+          <IconButton icon={dark ? Sun : Moon} label={dark ? 'الوضع الفاتح' : 'الوضع الداكن'} onClick={toggleTheme} />
+          <Button
+            variant="ghost"
+            className={`airtable-assistant whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0${assistantOpen ? ' active' : ''}`}
+            aria-label="المساعد"
+            onClick={() => setAssistantOpen((value) => !value)}
+          >
+            <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" /> المساعد
+          </Button>
           <div className="airtable-account-wrap">
-            <button type="button" className="airtable-icon" title="الحساب والخطة" onClick={() => setAccountMenu((value) => !value)}><Settings size={15} /></button>
-            {accountMenu && (
-              <div className="airtable-header-popover account-popover" role="menu">
-                <button type="button">الحساب والخطة</button>
-                <button type="button" onClick={() => { setApiDocsOpen(true); setAccountMenu(false) }}><Code2 size={14} /> API والمطوّرون</button>
-                <button type="button">واتساب</button>
-                <button type="button"><LogOut size={14} /> تسجيل الخروج</button>
-              </div>
-            )}
+            <Menu
+              trigger={<IconButton icon={Settings} label="الإعدادات" />}
+              items={[
+                { label: 'الحساب والخطة' },
+                { label: 'API والمطوّرون', onSelect: () => setApiDocsOpen(true) },
+                { label: 'واتساب' },
+                { label: 'تسجيل الخروج' },
+              ]}
+            />
           </div>
-          <button type="button" className="airtable-share whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0" onClick={() => void copyShareLink()} aria-live="polite">{shareFeedback || <><Share2 size={14} /> مشاركة</>}</button>
+          <Dialog
+            trigger={<Button variant="primary" className="airtable-share whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0"><Share2 size={16} strokeWidth={1.75} aria-hidden="true" /> مشاركة</Button>}
+            title="مشاركة مساحة العمل"
+            description="انسخ رابط الصفحة الحالية. لا يمنح الرابط صلاحيات إضافية."
+          >
+            <div className="airtable-share-dialog-body">
+              <Button variant="secondary" onClick={() => void copyShareLink()}><Copy size={16} strokeWidth={1.75} aria-hidden="true" />{shareFeedback || 'نسخ الرابط'}</Button>
+            </div>
+          </Dialog>
         </div>
       </header>
 
@@ -542,7 +550,7 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
       <div className={assistantOpen ? 'airtable-workspace with-assistant' : 'airtable-workspace'}>
         <div className="airtable-body">
           <div className="airtable-tab-panel" hidden={tab !== 'data'}><Suspense fallback={<div className="airtable-loading" aria-busy="true">جارٍ التحميل...</div>}><DataGridView
-            key={`${activeBaseId}:${airtableSnapshot?.tables.length ?? 0}:${airtableSnapshot?.fields.length ?? 0}`}
+            key={activeBaseId}
             system={system}
             tables={tables}
             setTables={setTables}

@@ -41,6 +41,7 @@ describe('parseAuthCallback', () => {
     expect(parseAppRoute({ hash: '#access_token=abc&token_type=bearer' })).toBe('home')
     expect(parseAppRoute({ hash: '#error=access_denied' })).toBe('home')
     expect(parseAppRoute({ pathname: '/' })).toBe('home')
+    expect(parseAppRoute({ hash: '#/ui-preview' })).toBe('ui-preview')
   })
 })
 

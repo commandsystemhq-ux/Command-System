@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react'
 
-export type AppRoute = 'home' | 'admin'
+export type AppRoute = 'home' | 'admin' | 'ui-preview'
 
 /**
- * The operator console lives at `#/admin` (works on static hosting without server rewrites) and
- * also at `/admin` when the host serves the SPA fallback. Everything else is the customer app.
+ * Admin and UI preview routes work on static hosting without server rewrites. Everything else
+ * is the customer app.
  */
 export function parseAppRoute(location: { hash?: string; pathname?: string }): AppRoute {
   const hash = (location.hash ?? '').replace(/^#/, '')
+  if (/^\/?ui-preview(?:[/?].*)?$/i.test(hash)) return 'ui-preview'
   if (/^\/?admin(?:[/?].*)?$/i.test(hash)) return 'admin'
   if (/^\/admin(?:\/.*)?$/i.test(location.pathname ?? '/')) return 'admin'
   return 'home'

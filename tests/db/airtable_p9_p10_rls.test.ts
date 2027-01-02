@@ -167,7 +167,14 @@ describe('Airtable Batch 3-B tenant security', () => {
         `select count(*)::int as count from at_operations where base_id=$1 and batch_id=$2`,
         [ids.baseId, batchId],
       )
-      expect(operations.count).toBe(2)
+      expect(operations.count).toBe(3)
+      const { rows: primaryFields } = await db.query<{ name: string; field_type: string; is_primary: boolean }>(
+        `select name, field_type, is_primary from at_fields where table_id = (
+          select id from at_tables where base_id = $1 and name = 'Projects'
+        ) and is_primary`,
+        [ids.baseId],
+      )
+      expect(primaryFields).toEqual([{ name: 'الاسم', field_type: 'single_line_text', is_primary: true }])
       const { rows: [createdTable] } = await db.query<{ id: string }>(
         `select id from at_tables where base_id=$1 and name='Projects'`, [ids.baseId],
       )

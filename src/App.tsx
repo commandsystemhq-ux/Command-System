@@ -5,6 +5,7 @@ import { useCommandSystem, type SystemPhase } from './lib/app/useCommandSystem'
 
 // The operator console (all internal screens) is a separate chunk that customers never download.
 const AdminConsole = lazy(() => import('./components/AdminConsole').then((module) => ({ default: module.AdminConsole })))
+const UiPreview = lazy(() => import('./components/ui/UiPreview').then((module) => ({ default: module.UiPreview })))
 
 export interface AppProps {
   /** Test seams: force a route or starting phase instead of reading the URL / saved workspace. */
@@ -12,11 +13,9 @@ export interface AppProps {
   initialPhase?: SystemPhase
 }
 
-function App({ route, initialPhase }: AppProps = {}) {
-  const urlRoute = useAppRoute()
+function WorkspaceApp({ route, initialPhase }: AppProps) {
   const system = useCommandSystem(initialPhase ? { initialPhase } : {})
-  const active = route ?? urlRoute
-  if (active === 'admin') {
+  if (route === 'admin') {
     return (
       <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
         <AdminConsole system={system} />
@@ -24,6 +23,19 @@ function App({ route, initialPhase }: AppProps = {}) {
     )
   }
   return <AirtableShell system={system} />
+}
+
+function App({ route, initialPhase }: AppProps = {}) {
+  const urlRoute = useAppRoute()
+  const active = route ?? urlRoute
+  if (active === 'ui-preview') {
+    return (
+      <Suspense fallback={<p role="status">جارٍ التحميل…</p>}>
+        <UiPreview />
+      </Suspense>
+    )
+  }
+  return <WorkspaceApp route={active} initialPhase={initialPhase} />
 }
 
 export default App

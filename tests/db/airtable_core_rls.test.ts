@@ -99,7 +99,7 @@ describe('Airtable core tenant model', () => {
       )
 
       await db.query(
-        `select update_at_field($1, $2, 'Renamed', null, 'single_line_text', '{}'::jsonb, null, true, 'a0')`,
+        `select update_at_field($1, $2, 'Renamed', null, 'single_line_text', '{}'::jsonb, null, false, 'a0')`,
         [orgA, field.id],
       )
       const { rows: [extraField] } = await db.query<{ id: string }>(
@@ -140,6 +140,66 @@ describe('Airtable core tenant model', () => {
     }
   })
 
+  it('creates an audited primary text field and prevents deleting, hiding, moving, or replacing it', async () => {
+    const db = await createP0Database()
+    const batchId = '60000000-0000-4000-8000-000000000009'
+    try {
+      await seedOrganizations(db)
+      await setAuthUser(db, userA)
+      const { rows: [workspace] } = await db.query<{ id: string }>(
+        `select create_at_workspace($1, 'Workspace') as id`, [orgA],
+      )
+      const { rows: [base] } = await db.query<{ id: string }>(
+        `select create_at_base($1, $2, 'Base') as id`, [orgA, workspace.id],
+      )
+      const { rows: [table] } = await db.query<{ id: string }>(
+        `select create_at_table($1, $2, 'Empty table', 'a0', $3) as id`, [orgA, base.id, batchId],
+      )
+      const { rows: [field] } = await db.query<{
+        id: string
+        name: string
+        field_type: string
+        is_primary: boolean
+        position: string
+      }>(
+        `select id, name, field_type, is_primary, position from at_fields where table_id = $1`,
+        [table.id],
+      )
+      expect(field).toMatchObject({
+        name: 'الاسم',
+        field_type: 'single_line_text',
+        is_primary: true,
+        position: 'a0',
+      })
+      const { rows: [operations] } = await db.query<{ count: number }>(
+        `select count(*)::int as count from at_operations where base_id = $1 and batch_id = $2`,
+        [base.id, batchId],
+      )
+      expect(operations.count).toBe(2)
+
+      await expect(db.query(`select delete_at_field($1, $2)`, [orgA, field.id]))
+        .rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_DELETED')
+      await expect(db.query(
+        `select update_at_field($1, $2, 'الاسم', null, 'single_line_text', '{}'::jsonb, null, true, 'a1')`,
+        [orgA, field.id],
+      )).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_MOVED')
+      await expect(db.query(
+        `select update_at_field($1, $2, 'الاسم', null, 'single_line_text', '{}'::jsonb, null, false, 'a0')`,
+        [orgA, field.id],
+      )).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_DEMOTED')
+      await expect(db.query(
+        `select create_at_view($1, $2, 'Grid', 'grid', jsonb_build_object('hiddenFieldIds', jsonb_build_array($3::text)))`,
+        [orgA, table.id, field.id],
+      )).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_HIDDEN')
+      await expect(db.query(
+        `select create_at_field($1, $2, 'Replacement', 'single_line_text', '{}'::jsonb, null, true)`,
+        [orgA, table.id],
+      )).rejects.toThrow('PRIMARY_FIELD_EXISTS')
+    } finally {
+      await db.close()
+    }
+  })
+
   it('groups schema conversion and cell changes into one explicitly assigned undo batch', async () => {
     const db = await createP0Database()
     const batchId = '60000000-0000-4000-8000-000000000001'
@@ -163,7 +223,7 @@ describe('Airtable core tenant model', () => {
         [orgA, table.id, field.id],
       )
       await db.query(
-        `select update_at_field($1, $2, 'Count', null, 'number', '{}'::jsonb, null, true, 'a0', $3)`,
+        `select update_at_field($1, $2, 'Count', null, 'number', '{}'::jsonb, null, false, 'a0', $3)`,
         [orgA, field.id, batchId],
       )
       await db.query(

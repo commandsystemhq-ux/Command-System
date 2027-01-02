@@ -79,4 +79,54 @@ describe('Airtable persisted view settings and operation history', () => {
     await redoAirtableOperation(context, baseId)
     expect((await loadAirtableSnapshot(context)).views[0]).toMatchObject({ config: updatedConfig })
   })
+
+  it('creates a protected primary field with every empty table', async () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+      dispatchEvent: () => true,
+    })
+
+    const tableId = await executeAirtableOperation(context, 'create_at_table', {
+      p_base_id: baseId,
+      p_name: 'Empty',
+    }, baseId)
+    const snapshot = await loadAirtableSnapshot(context)
+    const [primaryField] = snapshot.fields.filter((field) => field.table_id === tableId)
+    expect(primaryField).toMatchObject({
+      name: 'الاسم',
+      field_type: 'single_line_text',
+      is_primary: true,
+      position: 'a0',
+    })
+
+    await expect(executeAirtableOperation(context, 'delete_at_field', {
+      p_field_id: String(primaryField.id),
+    }, baseId)).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_DELETED')
+    await expect(executeAirtableOperation(context, 'update_at_field', {
+      p_field_id: String(primaryField.id),
+      p_name: 'الاسم',
+      p_description: null,
+      p_field_type: 'single_line_text',
+      p_options: {},
+      p_default_value: null,
+      p_is_primary: true,
+      p_position: 'a1',
+    }, baseId)).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_MOVED')
+    await expect(executeAirtableOperation(context, 'create_at_view', {
+      p_table_id: tableId,
+      p_name: 'Grid',
+      p_view_type: 'grid',
+      p_config: { hiddenFieldIds: [primaryField.id] },
+    }, baseId)).rejects.toThrow('PRIMARY_FIELD_CANNOT_BE_HIDDEN')
+
+    await undoAirtableOperation(context, baseId)
+    expect(await loadAirtableSnapshot(context)).toMatchObject({ tables: [], fields: [] })
+    await redoAirtableOperation(context, baseId)
+    expect((await loadAirtableSnapshot(context)).fields).toContainEqual(primaryField)
+  })
 })

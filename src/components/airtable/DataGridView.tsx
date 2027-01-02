@@ -4,7 +4,6 @@ import {
   BarChart3,
   CalendarDays,
   Check,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   Columns3,
@@ -14,6 +13,13 @@ import {
   Hash,
   Heart,
   Image,
+  EyeOff,
+  ListFilter,
+  Layers,
+  ArrowUpDown,
+  PaintBucket,
+  PanelLeft,
+  Rows3,
   List,
   MapPin,
   Trash2,
@@ -66,6 +72,7 @@ import {
   missingRequiredViewFields,
   parseLocationCoordinates,
 } from '../../lib/airtable/viewHelpers'
+import { Button, EmptyState, IconButton, Menu, Popover, SearchInput, ToolbarButton } from '../ui'
 
 type Field = AirtableFieldDefinition
 type FieldType = AirtableFieldType
@@ -230,6 +237,7 @@ function remoteField(field: Record<string, unknown>): Field | null {
     name,
     type,
     width,
+    isPrimary: field.is_primary === true,
     ...(field.default_value !== undefined ? { defaultValue: field.default_value } : {}),
     ...(typeof field.description === 'string' ? { description: field.description } : {}),
     ...(typeof options.formula === 'string' ? { formula: options.formula } : {}),
@@ -450,6 +458,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [trashOpen, setTrashOpen] = useState(false)
   const [draggedKanbanRow, setDraggedKanbanRow] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [searchExpanded, setSearchExpanded] = useState(false)
   const [density, setDensity] = useState<'مضغوط' | 'متوسط' | 'واسع' | 'كبير جداً'>('متوسط')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selectedCell, setSelectedCell] = useState<{ rowId: string; fieldId: string } | null>(null)
@@ -491,7 +500,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [rowColor, setRowColor] = useState('')
   const [summary, setSummary] = useState<Record<string, string>>({})
   const [pinnedFields, setPinnedFields] = useState<Set<string>>(new Set(['name']))
-  const [viewMenu, setViewMenu] = useState(false)
   const [tableDescription, setTableDescription] = useState('')
   const [tableColor, setTableColor] = useState('#00d4ff')
   const [recordNote, setRecordNote] = useState('')
@@ -601,7 +609,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       const next = await loadAirtableSnapshot(storeContext)
       onSnapshotChange(next)
       setRowsByTable(remoteRows(next, baseId))
-      const nextFields = remoteFields(next, baseId, activeTable)
+      const nextTables = next.tables
+        .filter((table) => table.base_id === baseId && table.deleted_at == null)
+        .map((table) => stringValue(table.name))
+      setTables(nextTables)
+      const nextActiveTable = nextTables.includes(activeTable) ? activeTable : nextTables[0] ?? ''
+      setActiveTable(nextActiveTable)
+      const nextFields = remoteFields(next, baseId, nextActiveTable)
       if (nextFields) setFields(nextFields)
     }
     const runHistoryAction = async (direction: 'undo' | 'redo') => {
@@ -625,6 +639,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         || (target instanceof HTMLElement && target.isContentEditable)
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
+        setSearchExpanded(true)
         searchRef.current?.focus()
       }
       if (!editingText && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -641,15 +656,20 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       window.removeEventListener('airtable:redo', redoGrid)
       window.removeEventListener('keydown', shortcut)
     }
-  }, [activeTable, baseId, onSnapshotChange, storeContext])
+  }, [activeTable, baseId, onSnapshotChange, setTables, storeContext])
+
+  useEffect(() => {
+    if (searchExpanded) searchRef.current?.focus()
+  }, [searchExpanded])
 
   const commit = (updater: (current: Row[]) => Row[]) => {
     setRows(updater)
   }
-  const visibleFields = fields.filter((field) => !hiddenFields.has(field.id))
+  const primaryFieldId = fields.find((field) => field.isPrimary)?.id ?? fields[0]?.id
+  const visibleFields = fields.filter((field) => field.id === primaryFieldId || !hiddenFields.has(field.id))
   const pinnedOffset = (fieldId: string) => {
     const index = visibleFields.findIndex((field) => field.id === fieldId)
-    return 76 + visibleFields.slice(0, index).filter((field) => pinnedFields.has(field.id))
+    return 40 + visibleFields.slice(0, index).filter((field) => pinnedFields.has(field.id))
       .reduce((total, field) => total + field.width, 0)
   }
   const visibleRows = useMemo(() => {
@@ -723,7 +743,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     const next = await loadAirtableSnapshot(storeContext)
     onSnapshotChange(next)
     setRowsByTable(remoteRows(next, baseId))
-    const nextFields = remoteFields(next, baseId, activeTable)
+    const nextTables = next.tables
+      .filter((table) => table.base_id === baseId && table.deleted_at == null)
+      .map((table) => stringValue(table.name))
+    setTables(nextTables)
+    const nextActiveTable = nextTables.includes(activeTable) ? activeTable : nextTables[0] ?? ''
+    setActiveTable(nextActiveTable)
+    const nextFields = remoteFields(next, baseId, nextActiveTable)
     if (nextFields) setFields(nextFields)
   }
   const updateLinkedRecords = async (rowId: string, field: Field, linkedRecordIds: string[]) => {
@@ -758,6 +784,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     }
   }
   const deleteField = async (field: Field) => {
+    if (field.id === primaryFieldId) {
+      setFieldError('لا يمكن حذف الحقل الأساسي.')
+      return
+    }
     const graph = buildDependencyGraph(fields)
     const dependents = dependentFieldIds(graph, [field.id])
     const dependentNames = fields.filter((item) => dependents.has(item.id)).map((item) => item.name)
@@ -954,7 +984,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         return
       }
     }
-    const editingPrimary = editingFieldId === fields[0]?.id
+    const editingPrimary = editingFieldId === primaryFieldId
     if ((fields.length === 0 || editingPrimary) && !PRIMARY_FIELD_TYPES.has(newFieldType)) {
       setFieldError('يجب أن يكون الحقل الأول من الأنواع الأساسية المسموح بها.')
       return
@@ -993,7 +1023,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           p_field_type: newFieldType,
           p_options: { ...optionsToSave, width: currentField?.width ?? 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
           p_default_value: defaultValue,
-          p_is_primary: fields[0]?.id === editingFieldId,
+          p_is_primary: primaryFieldId === editingFieldId,
           p_position: rebalanceFractionalIndexes(fields.length + 1)[fields.findIndex((field) => field.id === editingFieldId)] ?? 'a0',
           p_batch_id: batchId,
         }, baseId)
@@ -1055,7 +1085,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           p_field_type: newFieldType,
           p_options: { ...optionsToSave, width: 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
           p_default_value: defaultValue,
-          p_is_primary: fields.length === 0,
+          p_is_primary: primaryFieldId === undefined,
           p_position: position,
           p_description: newFieldDescription.trim() || null,
           ...(batchId ? { p_batch_id: batchId } : {}),
@@ -1101,6 +1131,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     }
     const addedField: Field = {
       id: fieldId, name, type: newFieldType, width: 150,
+      isPrimary: primaryFieldId === undefined,
       ...(newFormula ? { formula: newFormula } : {}),
       ...(newFieldDescription.trim() ? { description: newFieldDescription.trim() } : {}),
       ...(Object.keys(optionsToSave).length || formulaAst ? { options: { ...optionsToSave, ...(newFormula ? { formula: newFormula, formulaAst } : {}) } } : {}),
@@ -1113,7 +1144,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         id: fieldId, organization_id: storeContext.organizationId ?? 'offline', table_id: activeTableId,
         name, field_type: newFieldType, description: newFieldDescription.trim() || null,
         options: { ...optionsToSave, width: 150, ...(newFormula ? { formula: newFormula, formulaAst } : {}) },
-        default_value: defaultValue, is_primary: fields.length === 0, position, created_at: new Date().toISOString(),
+        default_value: defaultValue, is_primary: primaryFieldId === undefined, position, created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }, ...(inverseField ? [{
         id: inverseField.id,
@@ -1228,18 +1259,19 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         p_name: name,
         p_position: position,
       }, baseId)
+      const nextSnapshot = await loadAirtableSnapshot(storeContext)
+      if (!nextSnapshot.tables.some((table) => table.id === newId && table.base_id === baseId)) {
+        throw new Error('CREATED_TABLE_NOT_FOUND')
+      }
+      const initialFields = remoteFields(nextSnapshot, baseId, name) ?? []
+      if (!initialFields.some((field) => field.isPrimary)) throw new Error('PRIMARY_FIELD_MISSING')
       setTables((current) => [...current, name])
       setRowsByTable((current) => ({ ...current, [name]: [] }))
-      setFields([])
+      setFields(initialFields)
       setActiveTable(name)
-      onSnapshotChange((current) => current ? {
-        ...current,
-        tables: [...current.tables, {
-          id: newId, organization_id: storeContext.organizationId ?? 'offline', base_id: baseId,
-          name, description: null, icon: 'table', color: '#00d4ff', position, is_hidden: false,
-          deleted_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-        }],
-      } : current)
+      setHiddenFields(new Set())
+      viewSnapshotsRef.current = {}
+      onSnapshotChange(nextSnapshot)
     } catch {
       setImportError('تعذّر إنشاء الجدول. تحقّق من الاتصال ثم أعد المحاولة.')
     }
@@ -1334,7 +1366,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   }
 
   const applyViewSnapshot = useCallback((target: ViewSnapshot) => {
-    setHiddenFields(new Set(target.hiddenFields))
+    setHiddenFields(new Set(target.hiddenFields.filter((id) => id !== primaryFieldId)))
     setFilterRules(target.filterRules)
     setFilterLogic(target.filterLogic)
     setFilterGroups(target.filterGroups)
@@ -1349,11 +1381,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setCalendarMode(target.viewSettings.calendarMode === 'week' ? 'week' : 'month')
     setFields((current) => {
       const order = new Map(target.fieldOrder.map((id, index) => [id, index]))
+      const primaryId = current.find((field) => field.isPrimary)?.id ?? current[0]?.id
       return current
         .map((field) => ({ ...field, width: target.fieldWidths[field.id] ?? field.width }))
-        .sort((left, right) => (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(right.id) ?? Number.MAX_SAFE_INTEGER))
+        .sort((left, right) => left.id === primaryId ? -1 : right.id === primaryId ? 1
+          : (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(right.id) ?? Number.MAX_SAFE_INTEGER))
     })
-  }, [])
+  }, [primaryFieldId])
 
   const captureViewSnapshot = useCallback((): ViewSnapshot => ({
     hiddenFields: Array.from(hiddenFields),
@@ -1421,11 +1455,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setSortRules([])
       setRowColor('')
       setDensity('متوسط')
-      setPinnedFields(new Set([fields[0]?.id ?? 'name']))
+      setPinnedFields(new Set([primaryFieldId ?? 'name']))
       setSummary({})
       setViewSettings({})
     }
-  }, [activeTableId, applyViewSnapshot, baseId, fields, snapshot, viewConfigFor, viewType])
+  }, [activeTableId, applyViewSnapshot, baseId, fields, primaryFieldId, snapshot, viewConfigFor, viewType])
 
   const changeView = (next: ViewType) => {
     const saved = { ...viewSnapshotsRef.current, [viewType]: captureViewSnapshot() }
@@ -1443,12 +1477,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setSortRules([])
       setRowColor('')
       setDensity('متوسط')
-      setPinnedFields(new Set([fields[0]?.id ?? 'name']))
+      setPinnedFields(new Set([primaryFieldId ?? 'name']))
       setSummary({})
       setViewSettings({})
     }
     setViewType(next)
-    setViewMenu(false)
   }
 
   useEffect(() => {
@@ -1806,7 +1839,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           <button type="button" aria-label="حذف شرط المجموعة" onClick={() => setFilterGroups((current) => updateFilterGroupTree(current, group.id, (item) => ({ ...item, rules: item.rules.filter((_, i) => i !== index) })))}><X size={12} /></button>
         </div>
       })}
-      <button type="button" onClick={() => setFilterGroups((current) => updateFilterGroupTree(current, group.id, (item) => ({ ...item, rules: [...item.rules, { fieldId: fields[0]?.id ?? 'name', operator: 'يحتوي', value: '' }] })))}><Plus size={12} /> إضافة شرط</button>
+      <button type="button" onClick={() => setFilterGroups((current) => updateFilterGroupTree(current, group.id, (item) => ({ ...item, rules: [...item.rules, { fieldId: primaryFieldId ?? 'name', operator: 'يحتوي', value: '' }] })))}><Plus size={12} /> إضافة شرط</button>
       {depth < 3 && <button type="button" onClick={() => setFilterGroups((current) => updateFilterGroupTree(current, group.id, (item) => ({ ...item, groups: [...item.groups, { id: crypto.randomUUID(), logic: 'و', rules: [], groups: [] }] })))}><Plus size={12} /> إضافة مجموعة فرعية</button>}
       {group.groups.map((nested) => renderNestedFilterGroup(nested, depth + 1))}
     </div>
@@ -1816,16 +1849,17 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     const activeBaseAvailable = snapshot?.bases.some((base) => base.id === baseId) === true
     return (
       <section className="airtable-empty-table" aria-label="الجداول">
-        <h2>ابدأ بجدول فارغ</h2>
-        <p>أنشئ جدولك الأول. ستبقى البيانات فارغة حتى تضيفها بنفسك.</p>
+        <EmptyState
+          title="ابدأ بجدول فارغ"
+          description="أنشئ جدولك الأول. ستبقى البيانات فارغة حتى تضيفها بنفسك."
+          icon={Table2}
+          action={<Button variant="primary" className="airtable-primary" disabled={!activeBaseAvailable} onClick={() => void addTable()}>إنشاء جدول</Button>}
+        />
         {!activeBaseAvailable && <p role="status">
           {workspaceLoadFailed
             ? 'تعذّر الاتصال بمساحة العمل. أعد المحاولة من التنبيه أعلى الصفحة.'
             : snapshot ? 'تعذّر التحقق من القاعدة الحالية. أعد تحميل مساحة العمل قبل إنشاء جدول.' : 'جارٍ تحميل بيانات القاعدة...'}
         </p>}
-        <button type="button" className="airtable-primary" disabled={!activeBaseAvailable} onClick={addTable}>
-          إنشاء جدول
-        </button>
         {importError && <p className="airtable-import-error" role="alert">{importError}</p>}
       </section>
     )
@@ -1857,7 +1891,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             </div>
           ))}
           <div className="airtable-add-table-wrap">
-            <button type="button" className="airtable-add-table" onClick={() => setAddMenu((value) => !value)}><Plus size={14} /> إضافة جدول</button>
+            <IconButton
+              icon={Plus}
+              label="إضافة جدول"
+              className="airtable-add-table"
+              aria-expanded={addMenu}
+              onClick={() => setAddMenu((value) => !value)}
+            />
             {addMenu && (
               <div className="airtable-table-popover add-table-popover">
                 <button type="button" onClick={() => { addTable(); setAddMenu(false) }}>جدول جديد فارغ</button>
@@ -1875,9 +1915,20 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
 
       <div className="airtable-view-toolbar">
         <div className="airtable-view-left">
-          <button type="button" className="airtable-view-toggle" aria-label={viewsOpen ? 'إخفاء العروض' : 'إظهار العروض'} onClick={() => setViewsOpen((value) => !value)}><Columns3 size={15} /></button>
+          <IconButton
+            icon={PanelLeft}
+            label={viewsOpen ? 'إخفاء العروض' : 'إظهار العروض'}
+            active={viewsOpen}
+            onClick={() => setViewsOpen((value) => !value)}
+          />
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" className="airtable-view-toggle" onClick={() => setToolbarMenu((value) => value === 'view' ? null : 'view')}>عرض الجدول <ChevronDown size={13} /></button>
+            <ToolbarButton
+              icon={VIEW_TYPES.find(({ id }) => id === viewType)?.icon ?? Table2}
+              label={`عرض ${VIEW_TYPES.find(({ id }) => id === viewType)?.label ?? 'جدول'}`}
+              trailing={<ChevronDown className="airtable-view-selector-chevron" size={16} strokeWidth={1.75} aria-hidden="true" />}
+              onClick={() => setToolbarMenu((value) => value === 'view' ? null : 'view')}
+              aria-expanded={toolbarMenu === 'view'}
+            />
             {toolbarMenu === 'view' && (
               <div className="airtable-toolbar-popover">
                 {VIEW_TYPES.map(({ id, label }) => (
@@ -1889,9 +1940,16 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         </div>
         <div className="airtable-view-actions">
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" onClick={() => setToolbarMenu((value) => value === 'hide' ? null : 'hide')}>إخفاء حقول{hiddenFields.size ? ` ${hiddenFields.size}` : ''}</button>
+            <ToolbarButton
+              icon={EyeOff}
+              label="إخفاء حقول"
+              count={hiddenFields.size || undefined}
+              active={hiddenFields.size > 0}
+              onClick={() => setToolbarMenu((value) => value === 'hide' ? null : 'hide')}
+              aria-expanded={toolbarMenu === 'hide'}
+            />
             {toolbarMenu === 'hide' && <div className="airtable-toolbar-popover fields-popover">
-              {fields.map((field) => <label key={field.id}><input type="checkbox" checked={!hiddenFields.has(field.id)} onChange={(event) => setHiddenFields((current) => {
+              {fields.map((field) => <label key={field.id} title={field.id === primaryFieldId ? 'لا يمكن إخفاء الحقل الأساسي' : undefined}><input type="checkbox" disabled={field.id === primaryFieldId} checked={!hiddenFields.has(field.id)} onChange={(event) => setHiddenFields((current) => {
                 const next = new Set(current)
                 if (event.target.checked) next.delete(field.id); else next.add(field.id)
                 return next
@@ -1900,7 +1958,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             </div>}
           </div>
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" className={activeFilterCount ? 'active-rule' : undefined} onClick={() => setToolbarMenu((value) => value === 'filter' ? null : 'filter')}>فلتر{activeFilterCount ? ` ${activeFilterCount}` : ''}</button>
+            <ToolbarButton icon={ListFilter} label="فلتر" count={activeFilterCount || undefined} active={activeFilterCount > 0} onClick={() => setToolbarMenu((value) => value === 'filter' ? null : 'filter')} aria-expanded={toolbarMenu === 'filter'} />
             {toolbarMenu === 'filter' && <div className="airtable-toolbar-popover filter-popover">
               <label>تطابق <select value={filterLogic} onChange={(event) => setFilterLogic(event.target.value as 'و' | 'أو')}><option>و</option><option>أو</option></select></label>
               {filterRules.map((rule, index) => {
@@ -1917,14 +1975,14 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                 <button type="button" aria-label="حذف الشرط" onClick={() => setFilterRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={13} /></button>
               </div>
               })}
-              <button type="button" onClick={() => setFilterRules((current) => [...current, { fieldId: fields[0]?.id ?? 'name', operator: 'يحتوي', value: '' }])}><Plus size={13} /> إضافة شرط</button>
+              <button type="button" onClick={() => setFilterRules((current) => [...current, { fieldId: primaryFieldId ?? 'name', operator: 'يحتوي', value: '' }])}><Plus size={13} /> إضافة شرط</button>
               {filterGroups.map((group) => renderNestedFilterGroup(group, 1))}
               <button type="button" onClick={() => setFilterGroups((current) => [...current, { id: crypto.randomUUID(), logic: 'و', rules: [], groups: [] }])}><Plus size={13} /> إضافة مجموعة</button>
               <button type="button" onClick={() => { setFilterRules([]); setFilterGroups([]) }}>مسح الفلاتر</button>
             </div>}
           </div>
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" className={groupFields.length || groupField ? 'active-rule' : undefined} onClick={() => setToolbarMenu((value) => value === 'group' ? null : 'group')}>تجميع{groupFields.length || (groupField ? 1 : 0) ? ` ${groupFields.length || 1}` : ''}</button>
+            <ToolbarButton icon={Layers} label="تجميع" count={groupFields.length || (groupField ? 1 : 0) || undefined} active={Boolean(groupFields.length || groupField)} onClick={() => setToolbarMenu((value) => value === 'group' ? null : 'group')} aria-expanded={toolbarMenu === 'group'} />
             {toolbarMenu === 'group' && <div className="airtable-toolbar-popover">
               <strong>تجميع حسب (حتى 3 مستويات)</strong>
               {[0, 1, 2].map((level) => <label key={level}>المستوى {level + 1}<select value={groupFields[level] ?? (level === 0 ? groupField : '')} onChange={(event) => {
@@ -1939,43 +1997,60 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             </div>}
           </div>
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" className={sortRules.length ? 'active-rule' : undefined} onClick={() => setToolbarMenu((value) => value === 'sort' ? null : 'sort')}>ترتيب{sortRules.length ? ` ${sortRules.length}` : ''}</button>
+            <ToolbarButton icon={ArrowUpDown} label="ترتيب" count={sortRules.length || undefined} active={sortRules.length > 0} onClick={() => setToolbarMenu((value) => value === 'sort' ? null : 'sort')} aria-expanded={toolbarMenu === 'sort'} />
             {toolbarMenu === 'sort' && <div className="airtable-toolbar-popover filter-popover">
               {sortRules.map((rule, index) => <div className="airtable-rule" key={index}>
                 <select aria-label="حقل الترتيب" value={rule.fieldId} onChange={(event) => setSortRules((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fieldId: event.target.value } : item))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select>
                 <select aria-label="اتجاه الترتيب" value={rule.direction} onChange={(event) => setSortRules((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, direction: event.target.value as SortRule['direction'] } : item))}><option value="asc">تصاعدي</option><option value="desc">تنازلي</option></select>
                 <button type="button" aria-label="حذف الترتيب" onClick={() => setSortRules((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={13} /></button>
               </div>)}
-              <button type="button" onClick={() => setSortRules((current) => [...current, { fieldId: fields[0]?.id ?? 'name', direction: 'asc' }])}><Plus size={13} /> إضافة ترتيب</button>
+              <button type="button" onClick={() => setSortRules((current) => [...current, { fieldId: primaryFieldId ?? 'name', direction: 'asc' }])}><Plus size={13} /> إضافة ترتيب</button>
               <button type="button" onClick={() => setSortRules([])}>مسح الترتيب</button>
             </div>}
           </div>
           <div className="airtable-toolbar-popover-wrap">
-            <button type="button" className={rowColor ? 'active-rule' : undefined} onClick={() => setToolbarMenu((value) => value === 'color' ? null : 'color')}>تلوين</button>
+            <ToolbarButton icon={PaintBucket} label="تلوين" active={Boolean(rowColor)} onClick={() => setToolbarMenu((value) => value === 'color' ? null : 'color')} aria-expanded={toolbarMenu === 'color'} />
             {toolbarMenu === 'color' && <div className="airtable-toolbar-popover">
               <strong>تلوين حسب الحالة</strong>
               <select value={rowColor} onChange={(event) => setRowColor(event.target.value)} aria-label="حقل تلوين الصف"><option value="">بدون تلوين</option>{fields.filter((field) => field.type === 'single_select').map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select>
             </div>}
           </div>
-          <select className="airtable-density" value={density} onChange={(event) => setDensity(event.target.value as typeof density)} aria-label="ارتفاع الصف">
-            <option>مضغوط</option><option>متوسط</option><option>واسع</option><option>كبير جداً</option>
-          </select>
-          <label className="airtable-search">
-            <Search size={14} aria-hidden="true" />
-            <input ref={searchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث..." aria-label="بحث" />
-            {search && <button type="button" onClick={() => setSearch('')} aria-label="مسح البحث"><X size={13} /></button>}
-            {search && <small>{visibleRows.length}</small>}
-          </label>
+          <Menu
+            trigger={<IconButton icon={Rows3} label="ارتفاع الصف" />}
+            items={(['مضغوط', 'متوسط', 'واسع', 'كبير جداً'] as const).map((value) => ({
+              label: value === density ? `${value} (الحالي)` : value,
+              onSelect: () => setDensity(value),
+            }))}
+          />
+          <div className={searchExpanded ? 'airtable-search-control expanded' : 'airtable-search-control'}>
+            {searchExpanded ? <>
+              <SearchInput
+                ref={searchRef}
+                className="airtable-search"
+                label="بحث"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="ابحث..."
+              />
+              {search && <IconButton icon={X} label="مسح البحث" onClick={() => { setSearch(''); searchRef.current?.focus() }} />}
+              {search && <small aria-live="polite">{visibleRows.length}</small>}
+              <IconButton icon={X} label="إغلاق البحث" onClick={() => { setSearch(''); setSearchExpanded(false) }} />
+            </> : <IconButton icon={Search} label="بحث" onClick={() => setSearchExpanded(true)} />}
+          </div>
         </div>
       </div>
 
       <div className={viewsOpen ? 'airtable-grid-layout' : 'airtable-grid-layout collapsed'}>
         {viewsOpen && (
           <aside className="airtable-views-panel">
-            <button type="button" className="airtable-new-view" onClick={() => setViewMenu((value) => !value)}><Plus size={14} /> إنشاء عرض</button>
-            {viewMenu && <div className="airtable-view-create-menu">{VIEW_TYPES.map(({ id, label, icon: Icon }) => (
-              <button type="button" key={id} onClick={() => changeView(id)}><Icon size={15} aria-hidden="true" />{label}</button>
-            ))}</div>}
+            <Popover
+              className="airtable-view-create-menu"
+              trigger={<ToolbarButton icon={Plus} label="إنشاء عرض" className="airtable-new-view" />}
+            >
+              {VIEW_TYPES.map(({ id, label, icon: Icon }) => (
+                <button type="button" key={id} onClick={() => changeView(id)}><Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}</button>
+              ))}
+            </Popover>
             {VIEW_TYPES.map(({ id, label, icon: Icon }) => (
               <button type="button" key={id} className={viewType === id ? 'active' : undefined} onClick={() => changeView(id)}><Icon size={15} aria-hidden="true" />{label}</button>
             ))}
@@ -2003,19 +2078,18 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
 
           {viewType === 'grid' && (
             <>
-              <div className="airtable-grid" role="table" aria-label={`جدول ${activeTable}`} style={{ minWidth: 160 + visibleFields.reduce((sum, field) => sum + field.width, 0) }}>
-                <div className="airtable-grid-row airtable-grid-header" role="row" style={{ gridTemplateColumns: `42px 34px 42px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 42px` }}>
-                  <div role="columnheader"><Hash size={13} aria-label="رقم الصف" /></div>
-                  <div role="columnheader"><CheckSquare size={13} aria-label="تحديد الصف" /></div>
-                  <div role="columnheader"><ExternalLink size={13} aria-label="فتح السجل" /></div>
+              <div className="airtable-grid" role="table" aria-label={`جدول ${activeTable}`} style={{ minWidth: 80 + visibleFields.reduce((sum, field) => sum + field.width, 0) }}>
+                <div className="airtable-grid-row airtable-grid-header" role="row" style={{ gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
+                  <div role="columnheader" aria-label="رقم الصف"><Hash size={16} strokeWidth={1.75} aria-hidden="true" /></div>
                   {visibleFields.map((field) => {
                     const FieldIcon = AIRTABLE_FIELD_TYPES.find((item) => item.id === field.type)?.icon ?? Table2
-                    return <div role="columnheader" key={field.id} draggable={field.id !== fields[0]?.id} onDragStart={() => setDraggedField(field.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => {
-                      if (!draggedField || draggedField === field.id || draggedField === fields[0]?.id || field.id === fields[0]?.id) return
+                    return <div role="columnheader" key={field.id} draggable={field.id !== primaryFieldId} onDragStart={() => setDraggedField(field.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => {
+                      if (!draggedField || draggedField === field.id || draggedField === primaryFieldId || field.id === primaryFieldId) return
                       setFields((current) => {
                         const from = current.findIndex((item) => item.id === draggedField)
                         const to = current.findIndex((item) => item.id === field.id)
-                        if (from < 1 || to < 1) return current
+                        const primaryId = current.find((item) => item.isPrimary)?.id ?? current[0]?.id
+                        if (from < 0 || to < 0 || current[from]?.id === primaryId || current[to]?.id === primaryId) return current
                         const next = [...current]
                         const [moved] = next.splice(from, 1)
                         next.splice(to, 0, moved)
@@ -2023,11 +2097,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                       })
                       setDraggedField(null)
                     }} style={{ width: field.width, position: 'relative', ...(pinnedFields.has(field.id) ? { position: 'sticky', right: pinnedOffset(field.id), zIndex: 2 } : {}) }}>
-                      <span title={field.description || (field.id === fields[0]?.id ? 'الحقل الأساسي لا يمكن إخفاؤه أو حذفه أو نقله.' : undefined)}><FieldIcon size={14} aria-hidden="true" /> {field.name}{field.id === fields[0]?.id && <small aria-label="حقل أساسي"><Star size={10} /></small>}</span>
+                      <span title={field.description || (field.id === primaryFieldId ? 'الحقل الأساسي لا يمكن إخفاؤه أو حذفه أو نقله.' : undefined)}><FieldIcon size={16} strokeWidth={1.75} aria-hidden="true" /> {field.name}{field.id === primaryFieldId && <small aria-label="حقل أساسي"><Star size={10} /></small>}</span>
                       <button type="button" title="قائمة الحقل" onClick={() => setToolbarMenu((value) => value === `field:${field.id}` ? null : `field:${field.id}`)}><ChevronDown size={13} /></button>
                       {toolbarMenu === `field:${field.id}` && <div className="airtable-toolbar-popover field-menu">
                           <button type="button" onClick={(event) => { openFieldEditor(field, event); setToolbarMenu(null) }}>تعديل الحقل</button>
-                        <button type="button" disabled={field.id === fields[0]?.id} title={field.id === fields[0]?.id ? 'لا يمكن إخفاء الحقل الأساسي' : undefined} onClick={() => { setHiddenFields((current) => new Set(current).add(field.id)); setToolbarMenu(null) }}>إخفاء الحقل</button>
+                        <button type="button" disabled={field.id === primaryFieldId} title={field.id === primaryFieldId ? 'لا يمكن إخفاء الحقل الأساسي' : undefined} onClick={() => { setHiddenFields((current) => new Set(current).add(field.id)); setToolbarMenu(null) }}>إخفاء الحقل</button>
                         <button type="button" onClick={() => {
                           const name = window.prompt('اسم الحقل', field.name)?.trim()
                           if (name) setFields((current) => current.map((item) => item.id === field.id ? { ...item, name } : item))
@@ -2038,7 +2112,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           if (next.has(field.id)) next.delete(field.id); else next.add(field.id)
                           return next
                         }); setToolbarMenu(null) }}>{pinnedFields.has(field.id) ? 'إلغاء تثبيت العمود' : 'تثبيت العمود'}</button>
-                        <button type="button" disabled={field.id === fields[0]?.id} onClick={() => {
+                        <button type="button" disabled={field.id === primaryFieldId} onClick={() => {
                           setFields((current) => {
                             const index = current.findIndex((item) => item.id === field.id)
                             if (index < 2) return current
@@ -2055,7 +2129,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           setRows((current) => current.map((row) => ({ ...row, [duplicate.id]: row[field.id] ?? '' })))
                           setToolbarMenu(null)
                         }}>تكرار الحقل</button>
-                        <button type="button" disabled={field.id === fields[0]?.id} title={field.id === fields[0]?.id ? 'لا يمكن حذف الحقل الأساسي' : undefined} onClick={() => void deleteField(field)}>حذف الحقل</button>
+                        <button type="button" disabled={field.id === primaryFieldId} title={field.id === primaryFieldId ? 'لا يمكن حذف الحقل الأساسي' : undefined} onClick={() => void deleteField(field)}>حذف الحقل</button>
                       </div>}
                       <button type="button" className="airtable-column-resize" aria-label={`تغيير عرض ${field.name}`} onPointerDown={(event) => {
                         event.preventDefault()
@@ -2084,13 +2158,15 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   : (() => {
                     const row = item.row
                     const rowIndex = visibleRows.findIndex((item) => item.id === row.id)
-                    return <div className={selected.has(row.id) ? 'airtable-grid-row selected-row' : 'airtable-grid-row'} role="row" key={row.id} style={{
-                      gridTemplateColumns: `42px 34px 42px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 42px`,
+                    return <div className={selected.has(row.id) ? 'airtable-grid-row selected-row' : 'airtable-grid-row'} role="row" tabIndex={0} key={row.id} style={{
+                      gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px`,
                       borderInlineStartColor: rowColor ? (statusStyles[String(row[rowColor])] ? `var(--status-${statusStyles[String(row[rowColor])]})` : 'var(--at-line)') : undefined,
                     }}>
-                      <div role="cell" className="airtable-row-number">{rowIndex + 1}</div>
-                      <div role="cell" className="airtable-row-checkbox"><input type="checkbox" checked={selected.has(row.id)} onChange={() => toggleRow(row.id)} aria-label={`تحديد الصف ${rowIndex + 1}`} /></div>
-                      <button type="button" className="airtable-expand" onClick={() => setExpandedRow(row)} aria-label={`فتح السجل ${rowIndex + 1}`} title="فتح السجل"><ExternalLink size={14} /></button>
+                      <div role="cell" className="airtable-row-controls">
+                        <span className="airtable-row-number">{rowIndex + 1}</span>
+                        <input className="airtable-row-checkbox" type="checkbox" checked={selected.has(row.id)} onChange={() => toggleRow(row.id)} aria-label={`تحديد الصف ${rowIndex + 1}`} />
+                        <button type="button" className="airtable-expand" onClick={() => setExpandedRow(row)} aria-label={`فتح السجل ${rowIndex + 1}`} title="فتح السجل"><ExternalLink size={16} strokeWidth={1.75} /></button>
+                      </div>
                       {visibleFields.map((field) => (
                         <div
                           role="cell"
@@ -2267,7 +2343,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           </div>}
 
         </div>
-        {viewType === 'grid' && <div className="airtable-bottom-actions"><button type="button" onClick={() => void addRow()}><Plus size={14} /> صف</button><button type="button" onClick={openNewFieldEditor}><Plus size={14} /> إضافة حقل</button></div>}
       </div>
 
       {trashOpen && (
@@ -2303,7 +2378,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             <div className="airtable-field-type-picker">
               <label className="airtable-field-search">ابحث عن نوع الحقل<input value={fieldSearch} onChange={(event) => setFieldSearch(event.target.value)} placeholder="مثال: نص، تاريخ، رقم" /></label>
               <div className="airtable-field-types" aria-label="أنواع الحقول">{searchedFieldTypes.map(({ id, label, icon: Icon, computed }) => (
-                <button type="button" key={id} disabled={(fields.length === 0 || editingFieldId === fields[0]?.id) && !PRIMARY_FIELD_TYPES.has(id)} className={newFieldType === id ? 'active' : undefined} title={computed ? 'قيمة محسوبة تلقائيًا، للقراءة فقط' : undefined} onClick={() => { setNewFieldType(id); setNewFieldOptions({}); setNewFieldDefaultValue('') }}><Icon size={15} aria-hidden="true" />{label}</button>
+                <button type="button" key={id} disabled={(fields.length === 0 || editingFieldId === primaryFieldId) && !PRIMARY_FIELD_TYPES.has(id)} className={newFieldType === id ? 'active' : undefined} title={computed ? 'قيمة محسوبة تلقائيًا، للقراءة فقط' : undefined} onClick={() => { setNewFieldType(id); setNewFieldOptions({}); setNewFieldDefaultValue('') }}><Icon size={15} aria-hidden="true" />{label}</button>
               ))}</div>
             </div>
             {conversionPreview && <p className={conversionPreview.lossy ? 'airtable-form-error' : 'airtable-computed-note'} role="status">

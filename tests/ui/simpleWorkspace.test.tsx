@@ -59,7 +59,7 @@ describe('customer shell at /', () => {
     expect(html).toContain('aria-label="المساعد"')
     expect(html).toContain('ابدأ بجدول فارغ')
     expect(html).not.toContain('إضافة صف')
-    expect(html).toContain('aria-current="page"')
+    expect(html).toContain('role="tab" aria-selected="true"')
     expect(html).not.toContain('class="sidebar"')
     expectNoJargon(html)
   })

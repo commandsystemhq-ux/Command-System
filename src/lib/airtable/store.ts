@@ -153,6 +153,16 @@ function findRow(rows: Record<string, unknown>[], id: string): Record<string, un
   return row
 }
 
+function assertPrimaryFieldVisible(snapshot: AirtableSnapshot, tableId: string, config: unknown): void {
+  const primaryField = snapshot.fields.find((field) => field.table_id === tableId && field.is_primary === true)
+  if (!primaryField || !isRecord(config)) return
+  const hiddenIds = [
+    ...(Array.isArray(config.hiddenFieldIds) ? config.hiddenFieldIds : []),
+    ...(Array.isArray(config.hiddenFields) ? config.hiddenFields : []),
+  ]
+  if (hiddenIds.includes(primaryField.id)) throw new Error('PRIMARY_FIELD_CANNOT_BE_HIDDEN')
+}
+
 function applyOfflineOperation(
   snapshot: AirtableSnapshot,
   operation: AirtableRpcOperation,
@@ -215,6 +225,11 @@ function applyOfflineOperation(
           description: null, icon: 'table', color: '#00d4ff', position, is_hidden: false,
           deleted_at: null, created_at: now, updated_at: now,
         })
+        snapshot.fields.push({
+          id: id(), organization_id: organizationId, table_id: newId,
+          name: 'الاسم', field_type: 'single_line_text', description: null, options: {},
+          default_value: null, is_primary: true, position: 'a0', created_at: now, updated_at: now,
+        })
         return newId
       }
       case 'update_at_table': {
@@ -235,6 +250,9 @@ function applyOfflineOperation(
       case 'create_at_field': {
         const tableId = requiredString(args, 'p_table_id')
         const relatedFields = snapshot.fields.filter((field) => field.table_id === tableId)
+        if (args.p_is_primary === true && relatedFields.some((field) => field.is_primary === true)) {
+          throw new Error('PRIMARY_FIELD_EXISTS')
+        }
         const position = optionalString(args, 'p_position', fractionalIndexBetween(
           relatedFields.at(-1)?.position as string | undefined ?? null, null,
         ))
@@ -249,6 +267,16 @@ function applyOfflineOperation(
       }
       case 'update_at_field': {
         const row = findRow(snapshot.fields, requiredString(args, 'p_field_id'))
+        if (row.is_primary === true && args.p_is_primary !== true) {
+          throw new Error('PRIMARY_FIELD_CANNOT_BE_DEMOTED')
+        }
+        if (row.is_primary === true && args.p_position !== row.position) {
+          throw new Error('PRIMARY_FIELD_CANNOT_BE_MOVED')
+        }
+        if (row.is_primary !== true && args.p_is_primary === true
+          && snapshot.fields.some((field) => field.table_id === row.table_id && field.is_primary === true)) {
+          throw new Error('PRIMARY_FIELD_EXISTS')
+        }
         Object.assign(row, {
           name: requiredString(args, 'p_name'),
           description: args.p_description ?? null,
@@ -263,6 +291,9 @@ function applyOfflineOperation(
       }
       case 'delete_at_field': {
         const fieldId = requiredString(args, 'p_field_id')
+        if (findRow(snapshot.fields, fieldId).is_primary === true) {
+          throw new Error('PRIMARY_FIELD_CANNOT_BE_DELETED')
+        }
         snapshot.fields = snapshot.fields.filter((row) => row.id !== fieldId)
         return fieldId
       }
@@ -352,6 +383,7 @@ function applyOfflineOperation(
         return String(row.id)
       }
       case 'create_at_view': {
+        assertPrimaryFieldVisible(snapshot, requiredString(args, 'p_table_id'), args.p_config)
         const newId = id()
         snapshot.views.push({
           id: newId, organization_id: organizationId, table_id: requiredString(args, 'p_table_id'),
@@ -363,6 +395,7 @@ function applyOfflineOperation(
       }
       case 'update_at_view': {
         const row = findRow(snapshot.views, requiredString(args, 'p_view_id'))
+        assertPrimaryFieldVisible(snapshot, String(row.table_id), args.p_config)
         Object.assign(row, {
           name: requiredString(args, 'p_name'),
           view_type: requiredString(args, 'p_view_type'),

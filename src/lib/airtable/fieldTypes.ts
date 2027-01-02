@@ -34,6 +34,7 @@ export type AirtableFieldDefinition = {
   description?: string
   type: AirtableFieldType
   width: number
+  isPrimary?: boolean
   formula?: string
   defaultValue?: unknown
   options?: Record<string, unknown>

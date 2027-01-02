@@ -1,7 +1,8 @@
 # Command System workspace — Batch 1 progress
 
 **Audit date:** 2026-12-31
-**Active scope:** Batch 3-B (Phases 9-10 from `docs/AIRTABLE_SPEC.md`) IN PROGRESS.
+**Active scope:** UI redesign Step 2 complete; Step 3 is not started and awaits visual approval.
+**Step 2 verification:** 419 tests passed; typecheck, lint (0 warnings), and build passed. Chromium QA passed at 1366×768 and 1920×1080 in dark/light themes, plus 1000×768 compact mode. Screenshots are saved in `../tmp-qa/`.
 **Preserve:** Existing Hono + Supabase PostgreSQL stack, P0-P4 backend/security behavior, and all existing tests. No Fastify migration.
 **Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor.
 **Batch 3-A implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`–`0014` are applied in SQL Editor.
