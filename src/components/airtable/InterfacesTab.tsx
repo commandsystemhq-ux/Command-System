@@ -7,6 +7,7 @@ import {
   type AirtableSnapshot,
   type AirtableStoreContext,
 } from '../../lib/airtable/store'
+import { EmptyState } from '../ui'
 
 const LAYOUTS = [
   ['list', 'قائمة'],
@@ -52,7 +53,7 @@ function RecordList({ rows, fields }: {
   rows: Array<Record<string, unknown>>
   fields: Array<Record<string, unknown>>
 }) {
-  if (!rows.length) return <p className="airtable-empty-state">لا توجد سجلات في هذا الجدول بعد.</p>
+  if (!rows.length) return <EmptyState title="لا توجد سجلات بعد" description="ستظهر السجلات هنا بعد إضافتها إلى الجدول." />
   return <div className="airtable-interface-records">
     {rows.map((row) => {
       const cells = row.cells && typeof row.cells === 'object' && !Array.isArray(row.cells)
@@ -73,7 +74,7 @@ function Gallery({ rows, fields }: {
   rows: Array<Record<string, unknown>>
   fields: Array<Record<string, unknown>>
 }) {
-  if (!rows.length) return <p className="airtable-empty-state">لا توجد سجلات لعرضها في المعرض بعد.</p>
+  if (!rows.length) return <EmptyState title="لا توجد سجلات في المعرض" description="أضف سجلاً إلى الجدول لعرضه هنا." />
   return <div className="airtable-interface-gallery">
     {rows.map((row) => {
       const cells = row.cells && typeof row.cells === 'object' && !Array.isArray(row.cells)
@@ -93,7 +94,7 @@ function Dashboard({ rows, fields }: {
   rows: Array<Record<string, unknown>>
   fields: Array<Record<string, unknown>>
 }) {
-  if (!rows.length) return <p className="airtable-empty-state">أضف سجلات فعلية إلى الجدول لعرض المؤشرات والرسوم.</p>
+  if (!rows.length) return <EmptyState title="لا توجد بيانات للمؤشرات" description="أضف سجلات فعلية إلى الجدول لعرض المؤشرات والرسوم." icon={BarChart3} />
   const field = fields[0]
   const fieldId = field ? String(field.id) : ''
   const buckets = new Map<string, number>()
@@ -116,7 +117,6 @@ function Dashboard({ rows, fields }: {
   const trend = [...trendBuckets.entries()].sort(([first], [second]) => first.localeCompare(second)).slice(-8)
   const maxTrendCount = Math.max(1, ...trend.map(([, count]) => count))
   let offset = 0
-  const colors = ['#00d4ff', '#42d392', '#f7be55', '#a88bfa', '#f278a8', '#7296ff']
   return <div className="airtable-interface-dashboard">
     <article className="airtable-interface-kpi"><small>السجلات المطابقة</small><strong>{rows.length}</strong></article>
     <article className="airtable-interface-chart">
@@ -126,7 +126,7 @@ function Dashboard({ rows, fields }: {
           const width = Math.max(4, count / Math.max(...slices.map(([, value]) => value)) * 150)
           const y = 12 + index * 21
           return <g key={label}>
-            <rect x="0" y={y} width={width} height="12" rx="4" fill={colors[index % colors.length]} />
+            <rect x="0" y={y} width={width} height="12" rx="4" fill="var(--at-accent)" opacity={1 - index * 0.1} />
             <text x="158" y={y + 10} fill="currentColor" fontSize="10">{label.slice(0, 12)} · {count}</text>
           </g>
         })}
@@ -140,7 +140,7 @@ function Dashboard({ rows, fields }: {
           const circumference = 2 * Math.PI * 52
           const length = count / total * circumference
           const circle = <circle key={label} cx="80" cy="80" r="52" fill="none"
-            stroke={colors[index % colors.length]} strokeWidth="18" strokeDasharray={`${length} ${circumference - length}`}
+            stroke="var(--at-accent)" strokeOpacity={1 - index * 0.1} strokeWidth="18" strokeDasharray={`${length} ${circumference - length}`}
             strokeDashoffset={-offset} transform="rotate(-90 80 80)" />
           offset += length
           return circle
@@ -148,13 +148,13 @@ function Dashboard({ rows, fields }: {
         <text x="80" y="84" textAnchor="middle" fill="currentColor" fontSize="16">{rows.length}</text>
       </svg>
       <ul>{slices.map(([label, count], index) =>
-        <li key={label}><i style={{ backgroundColor: colors[index % colors.length] }} />{label}: {count}</li>,
+        <li key={label}><i style={{ backgroundColor: 'var(--at-accent)', opacity: 1 - index * 0.1 }} />{label}: {count}</li>,
       )}</ul>
     </article>
     <article className="airtable-interface-chart">
       <h3>السجلات حسب وقت الإنشاء</h3>
       <svg viewBox="0 0 220 120" role="img" aria-label="اتجاه إنشاء السجلات">
-        <polyline fill="none" stroke="#00d4ff" strokeWidth="3" strokeLinejoin="round"
+        <polyline fill="none" stroke="var(--at-accent)" strokeWidth="3" strokeLinejoin="round"
           points={trend.map(([, count], index) => {
             const x = trend.length < 2 ? 10 : 10 + index * (200 / (trend.length - 1))
             const y = 102 - count / maxTrendCount * 82
@@ -169,9 +169,9 @@ function Kanban({ rows, fields }: {
   rows: Array<Record<string, unknown>>
   fields: Array<Record<string, unknown>>
 }) {
-  if (!rows.length) return <p className="airtable-empty-state">لا توجد سجلات لعرضها في اللوحة بعد.</p>
+  if (!rows.length) return <EmptyState title="لا توجد سجلات في اللوحة" description="أضف سجلاً إلى الجدول لبدء استخدام العرض." />
   const groupField = fields.find((field) => field.field_type === 'single_select' || field.field_type === 'multi_select')
-  if (!groupField) return <p className="airtable-empty-state">أضف حقل اختيار لاستخدام تخطيط كانبان.</p>
+  if (!groupField) return <EmptyState title="لا يوجد حقل اختيار" description="أضف حقل اختيار لاستخدام تخطيط كانبان." />
   const fieldId = String(groupField.id)
   const groups = new Map<string, Array<Record<string, unknown>>>()
   for (const row of rows) {
@@ -192,7 +192,7 @@ function Calendar({ rows, fields }: {
   rows: Array<Record<string, unknown>>
   fields: Array<Record<string, unknown>>
 }) {
-  if (!rows.length) return <p className="airtable-empty-state">لا توجد سجلات لعرضها في التقويم بعد.</p>
+  if (!rows.length) return <EmptyState title="لا توجد سجلات في التقويم" description="أضف سجلاً بتاريخ لعرضه هنا." />
   const dateField = fields.find((field) => field.field_type === 'date_time')
   const dateFieldId = dateField ? String(dateField.id) : ''
   const groups = new Map<string, Array<Record<string, unknown>>>()
@@ -419,11 +419,11 @@ export function InterfacesTab({ baseId, snapshot, storeContext, onSnapshotChange
             onClick={() => setSelectedId(item.id)}>
             <span>{item.name}</span><small>{LAYOUTS.find(([key]) => key === item.layout)?.[1]} · {item.status === 'published' ? 'منشورة' : 'مسودة'}</small>
           </button>)}
-          {!interfaces.length && <p className="airtable-empty-state">لا توجد واجهات بعد. أنشئ مسودة جديدة للبدء.</p>}
+          {!interfaces.length && <EmptyState title="لا توجد واجهات بعد" description="أنشئ مسودة جديدة للبدء." icon={Table2} />}
         </nav>
       </aside>
       <div className="airtable-interface-canvas">
-        {!selected ? <div className="airtable-interface-placeholder"><Table2 size={28} /><h2>ابدأ بواجهة فارغة</h2><p>اختر تخطيطاً واربطه بجدول لعرض بياناتك الفعلية.</p></div> : <>
+        {!selected ? <EmptyState title="ابدأ بواجهة فارغة" description="اختر تخطيطاً واربطه بجدول لعرض بياناتك الفعلية." icon={Table2} /> : <>
           <header className="airtable-interface-toolbar">
             <div><strong>{selected.name}</strong><span>{selected.status === 'published' ? 'منشورة' : 'مسودة'}</span></div>
             <button type="button" disabled={busy} onClick={() => void togglePublish()}>{selected.status === 'published' ? 'إلغاء النشر' : 'نشر الواجهة'}</button>
@@ -448,11 +448,11 @@ export function InterfacesTab({ baseId, snapshot, storeContext, onSnapshotChange
                       ...values, [String(field.id)]: event.target.value,
                     }))} /></label>)}
                   <button type="submit" disabled={busy}>إرسال السجل</button>
-                </form> : <p className="airtable-empty-state">أضف حقولاً إلى الجدول لإعداد النموذج.</p> :
+                </form> : <EmptyState title="لا توجد حقول للنموذج" description="أضف حقولاً إلى الجدول لإعداد النموذج." /> :
                 selected.layout === 'overview' ? rows.length
                   ? <div className="airtable-interface-overview"><strong>{rows.length} سجل</strong><RecordList rows={rows.slice(0, 5)} fields={fields} /></div>
-                  : <p className="airtable-empty-state">ستظهر هنا نظرة عامة عند إضافة سجلات فعلية.</p> :
-                selected.layout === 'blank' ? <p className="airtable-empty-state">هذه الصفحة فارغة وجاهزة لإضافة عناصر مرتبطة ببياناتك.</p> :
+                  : <EmptyState title="لا توجد سجلات للنظرة العامة" description="ستظهر هنا نظرة عامة عند إضافة سجلات فعلية." /> :
+                selected.layout === 'blank' ? <EmptyState title="صفحة فارغة" description="هذه الصفحة فارغة وجاهزة لإضافة عناصر مرتبطة ببياناتك." icon={Table2} /> :
                 selected.layout === 'kanban' ? <Kanban rows={rows} fields={fields} /> :
                 selected.layout === 'calendar' ? <Calendar rows={rows} fields={fields} /> :
                   selected.layout === 'gallery' ? <Gallery rows={rows} fields={fields} /> :
@@ -460,7 +460,7 @@ export function InterfacesTab({ baseId, snapshot, storeContext, onSnapshotChange
                   ? <div className="airtable-interface-sequence timeline">
                     {[...rows].sort((first, second) => text(first.created_at).localeCompare(text(second.created_at)))
                       .map((row) => <article key={String(row.id)}><time>{text(row.created_at)}</time><RecordList rows={[row]} fields={fields} /></article>)}
-                  </div> : <p className="airtable-empty-state">لا توجد سجلات لعرضها في الخط الزمني بعد.</p> :
+                  </div> : <EmptyState title="لا توجد سجلات في الخط الزمني" description="أضف سجلات فعلية لعرضها هنا." /> :
                 selected.layout === 'record_review' ? rows.length
                   ? <div className="airtable-interface-review">
                     <nav aria-label="اختيار سجل للمراجعة">
@@ -469,7 +469,7 @@ export function InterfacesTab({ baseId, snapshot, storeContext, onSnapshotChange
                       <button type="button" disabled={reviewIndex >= rows.length - 1} onClick={() => setReviewIndex((index) => Math.min(rows.length - 1, index + 1))}>التالي</button>
                     </nav>
                     <RecordList rows={[rows[reviewIndex] ?? rows[0]!]} fields={fields} />
-                  </div> : <p className="airtable-empty-state">لا توجد سجلات لمراجعتها بعد.</p> :
+                  </div> : <EmptyState title="لا توجد سجلات للمراجعة" description="أضف سجلات فعلية لمراجعتها هنا." /> :
                 <RecordList rows={rows} fields={fields} />}
               <div className="airtable-interface-actions">
                 <button type="button" disabled={busy} onClick={() => void createRecord({})}><Plus size={15} />
@@ -484,7 +484,7 @@ export function InterfacesTab({ baseId, snapshot, storeContext, onSnapshotChange
               </div>
               {selected.layout === 'dashboard' && rows.length > 0 && <span className="airtable-interface-chart-caption"><BarChart3 size={14} /> محسوبة من السجلات المطابقة فقط</span>}
             </>}
-            {!selected.table_id && <p className="airtable-empty-state">اربط هذه الواجهة بجدول لعرض البيانات أو إنشاء السجلات.</p>}
+            {!selected.table_id && <EmptyState title="لا يوجد جدول مرتبط" description="اربط هذه الواجهة بجدول لعرض البيانات أو إنشاء السجلات." icon={Table2} />}
           </div>
         </>}
       </div>

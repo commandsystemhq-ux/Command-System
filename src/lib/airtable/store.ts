@@ -138,9 +138,9 @@ function requiredString(args: Record<string, unknown>, key: string): string {
   return value
 }
 
-function optionalString(args: Record<string, unknown>, key: string, fallback: string): string {
+function optionalString(args: Record<string, unknown>, key: string, fallback: string | (() => string)): string {
   const value = args[key]
-  return typeof value === 'string' ? value : fallback
+  return typeof value === 'string' ? value : typeof fallback === 'function' ? fallback() : fallback
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -215,7 +215,7 @@ function applyOfflineOperation(
       }
       case 'create_at_table': {
         const baseId = requiredString(args, 'p_base_id')
-        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+        const position = optionalString(args, 'p_position', () => fractionalIndexBetween(
           snapshot.tables.filter((table) => table.base_id === baseId).at(-1)?.position as string | undefined ?? null,
           null,
         ))
@@ -228,7 +228,7 @@ function applyOfflineOperation(
         snapshot.fields.push({
           id: id(), organization_id: organizationId, table_id: newId,
           name: 'الاسم', field_type: 'single_line_text', description: null, options: {},
-          default_value: null, is_primary: true, position: 'a0', created_at: now, updated_at: now,
+          default_value: null, is_primary: true, position: fractionalIndexBetween(null, null), created_at: now, updated_at: now,
         })
         return newId
       }
@@ -253,7 +253,7 @@ function applyOfflineOperation(
         if (args.p_is_primary === true && relatedFields.some((field) => field.is_primary === true)) {
           throw new Error('PRIMARY_FIELD_EXISTS')
         }
-        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+        const position = optionalString(args, 'p_position', () => fractionalIndexBetween(
           relatedFields.at(-1)?.position as string | undefined ?? null, null,
         ))
         const newId = id()
@@ -300,7 +300,7 @@ function applyOfflineOperation(
       case 'create_at_record': {
         const tableId = requiredString(args, 'p_table_id')
         const relatedRecords = snapshot.records.filter((row) => row.table_id === tableId)
-        const position = optionalString(args, 'p_position', fractionalIndexBetween(
+        const position = optionalString(args, 'p_position', () => fractionalIndexBetween(
           relatedRecords.at(-1)?.position as string | undefined ?? null, null,
         ))
         const newId = id()

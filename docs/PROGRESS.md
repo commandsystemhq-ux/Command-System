@@ -1,7 +1,7 @@
 # Command System workspace — Batch 1 progress
 
 **Audit date:** 2026-12-31
-**Active scope:** UI redesign Step 2 complete; Step 3 is not started and awaits visual approval.
+**Active scope:** Approved UI redesign Steps 1–3 complete and verified locally. Batch 3-B (Phases 9–10) implementation remains in progress; see its section below.
 **Step 2 verification:** 419 tests passed; typecheck, lint (0 warnings), and build passed. Chromium QA passed at 1366×768 and 1920×1080 in dark/light themes, plus 1000×768 compact mode. Screenshots are saved in `../tmp-qa/`.
 **Preserve:** Existing Hono + Supabase PostgreSQL stack, P0-P4 backend/security behavior, and all existing tests. No Fastify migration.
 **Batch 2 implementation status:** Complete for implementation and local/PGlite verification. Live Supabase verification remains pending until migrations `0011`, `0012`, and `0013` are applied in the Supabase SQL Editor.
@@ -207,6 +207,13 @@ Acceptance:
 - **Phase 8:** Eight trigger types and eight action types are represented in a real configurable automation UI. Trigger.dev `atAutomationTask` uses bounded loops, variable substitution, and loop-origin protection; HTTP requests reuse DNS-pinned custom API handling.
 - **Verified locally:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (51 files, 403 tests), `npm run build`, `git diff --check`, and Playwright Chromium RTL Dark/Light at 1366×768 and 1920×1080 pass.
 - **Known pending environment gate:** Live Supabase testing remains pending until migrations `0011`–`0014` are applied in the Supabase SQL Editor. Temporary QA screenshots were inspected and removed.
+
+## UI redesign Step 3 completion
+
+- **Done:** Rebuilt the anchored 320px Add-Field picker/configuration flow; applied shared Radix UI primitives and empty states across the remaining workspace views, automation, interfaces, forms, assistant, and dialogs. The field picker uses one vertical scroller and does not allow horizontal overflow.
+- **Verified:** `npm run typecheck`, `npm run lint` (zero warnings), `npm test -- --maxWorkers=4` (57 files, 420 tests), `npm run build`, and `git diff --check` passed. Production Chromium QA passed field creation and reload, record editing/details, column menu, workspace tabs and controls, empty Dashboard/Kanban publishing, API Docs, Assistant, Share, and dark/light layouts at 1366×768 and 1920×1080. Screenshots were inspected; temporary QA images are removed before commit.
+- **Known QA observation:** Undo immediately after `createTable` remains a known issue to investigate; it was not changed as part of the UI-only Step 3 scope.
+- **Scope boundary:** No database schema, API, or business-rule changes were made for this redesign step. Live Supabase-dependent features remain subject to the Batch 3-B environment gate below.
 
 ## Batch 3-B (Phases 9-10) — IN PROGRESS
 

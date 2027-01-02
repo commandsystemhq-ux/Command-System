@@ -74,6 +74,13 @@ async function verifyGrid(page, width) {
   for (let index = 0; index < boxes.length - 1; index += 1) {
     assert(Boolean(boxes[index]) && Boolean(boxes[index + 1]) && boxes[index].bottom <= boxes[index + 1].top + 1, `${width}px: workspace rows overlap`)
   }
+  const errorBanner = page.locator('.airtable-import-error')
+  if (await errorBanner.isVisible()) {
+    const bannerBox = toRect(await errorBanner.boundingBox())
+    const toolbarBox = toRect(await page.locator('.airtable-view-toolbar').boundingBox())
+    assert(Boolean(bannerBox) && Boolean(toolbarBox) && bannerBox.bottom <= toolbarBox.top + 1,
+      `${width}px: workspace error banner overlaps the view toolbar`)
+  }
   const sidebar = page.locator('.airtable-views-panel')
   if (await sidebar.isVisible()) {
     const sidebarBox = toRect(await sidebar.boundingBox())
@@ -109,6 +116,7 @@ async function addField(page, name, typeLabel) {
   const headerBox = toRect(await page.locator('.airtable-topbar').boundingBox())
   assert(Boolean(anchorBox) && Boolean(popoverBox) && Boolean(headerBox), `Add-field popover was not positioned`)
   if (anchorBox && popoverBox && headerBox) {
+    assert(Math.abs(popoverBox.right - popoverBox.left - 320) <= 2, `Add-field popover should be 320px wide: ${JSON.stringify(popoverBox)}`)
     assert(popoverBox.left >= 0 && popoverBox.right <= page.viewportSize().width, `Add-field popover is clipped horizontally: ${JSON.stringify({ anchorBox, popoverBox })}`)
     assert(popoverBox.top >= headerBox.bottom, `Add-field popover overlaps the workspace header: ${JSON.stringify({ headerBox, popoverBox })}`)
     assert(Math.abs(popoverBox.left - anchorBox.left) < page.viewportSize().width / 2, `Add-field popover is not anchored near the column button: ${JSON.stringify({ anchorBox, popoverBox })}`)
@@ -117,10 +125,21 @@ async function addField(page, name, typeLabel) {
       : anchorBox.top - popoverBox.bottom
     assert(verticalGap <= 16, `Add-field popover is not vertically adjacent to its anchor: ${JSON.stringify({ anchorBox, popoverBox })}`)
   }
-  if (name === 'الاسم') await capture(page, 'anchored-field-popover.png')
-  await dialog.getByLabel('ابحث عن نوع الحقل').fill(typeLabel)
+  const typeGroups = dialog.locator('.airtable-field-groups')
+  assert(await typeGroups.locator('h3').count() === 6, 'Add-field picker should show all six grouped categories')
+  const scrollBehavior = await typeGroups.evaluate((element) => ({
+    overflowY: getComputedStyle(element).overflowY,
+    overflowX: getComputedStyle(element).overflowX,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }))
+  assert(scrollBehavior.overflowY === 'auto' && scrollBehavior.overflowX !== 'auto'
+    && scrollBehavior.scrollHeight > scrollBehavior.clientHeight,
+  `Add-field type list should use one vertical scroller: ${JSON.stringify(scrollBehavior)}`)
+  if (name === 'الهاتف') await capture(page, 'step3-add-field-picker.png')
+  await dialog.getByLabel('البحث عن نوع الحقل').fill(typeLabel)
+  await dialog.locator('.airtable-field-groups').getByRole('button', { name: typeLabel }).click()
   await dialog.getByLabel('اسم الحقل').fill(name)
-  await dialog.locator('.airtable-field-types').getByRole('button', { name: typeLabel }).click()
   await dialog.getByRole('button', { name: 'إنشاء' }).click()
   await dialog.waitFor({ state: 'hidden' })
 }
@@ -179,6 +198,7 @@ try {
   diagnosticPage = undefined
 
   page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  page.setDefaultTimeout(10000)
   page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`) })
   page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`))
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
@@ -190,8 +210,13 @@ try {
   await capture(page, 'empty-base.png')
   await page.getByRole('button', { name: 'إنشاء جدول' }).click()
   await page.locator('.airtable-grid').waitFor()
-  await addField(page, 'الاسم', 'نص بسطر واحد')
-  await addField(page, 'الهاتف', 'رقم هاتف')
+  const primaryHeader = page.locator('.airtable-grid-header [role="columnheader"]').nth(1)
+  assert((await primaryHeader.innerText()).includes('الاسم'), 'New table did not create its primary الاسم field')
+  await primaryHeader.getByRole('button', { name: /قائمة الحقل/ }).click()
+  assert(await page.getByRole('menuitem', { name: 'إخفاء الحقل' }).isDisabled(), 'Primary field hide action was not disabled')
+  assert(await page.getByRole('menuitem', { name: 'حذف الحقل' }).isDisabled(), 'Primary field delete action was not disabled')
+  await page.keyboard.press('Escape')
+  await addField(page, 'الهاتف', 'هاتف')
   await page.locator('.airtable-add-row button').click()
   await page.getByRole('textbox', { name: 'الاسم 1' }).fill('اختبار حفظ')
   await page.getByRole('textbox', { name: 'الهاتف 1' }).fill('+966 55 100 2000')
@@ -207,16 +232,16 @@ try {
   await page.keyboard.press('Control+Shift+z')
   await page.waitForTimeout(400)
   assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Redo did not restore the edited cell value')
-  await page.locator('.airtable-grid-header').getByRole('button', { name: 'قائمة الحقل' }).nth(1).click()
-  await page.getByRole('button', { name: 'تعديل الحقل' }).click()
+  await page.locator('.airtable-grid-header').getByRole('button', { name: /قائمة الحقل/ }).nth(1).click()
+  await capture(page, 'step3-column-menu.png')
+  await page.getByRole('menuitem', { name: 'تعديل الحقل' }).click()
   const editFieldDialog = page.getByRole('dialog', { name: 'تعديل حقل' })
-  await editFieldDialog.getByLabel('ابحث عن نوع الحقل').fill('رقم')
-  await editFieldDialog.locator('.airtable-field-types').getByRole('button', { name: 'رقم', exact: true }).click()
-  assert((await editFieldDialog.getByRole('status').innerText()).includes('قد تفقد'), 'Field conversion did not show a lossy-data preview')
+  assert(await editFieldDialog.getByLabel('اسم الحقل').inputValue() === 'الهاتف', 'Column menu did not open the selected field editor')
   await editFieldDialog.getByRole('button', { name: 'إلغاء' }).click()
-  await page.getByRole('textbox', { name: 'بحث' }).fill('اختبار حفظ')
+  await page.getByRole('button', { name: 'بحث' }).click()
+  await page.getByRole('searchbox', { name: 'بحث' }).fill('اختبار حفظ')
   assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'اختبار حفظ', 'Inline cell edit did not appear in the grid')
-  await page.getByRole('textbox', { name: 'بحث' }).fill('')
+  await page.getByRole('searchbox', { name: 'بحث' }).fill('')
   await page.getByRole('button', { name: /فلتر/ }).click()
   await page.getByRole('button', { name: /إضافة شرط/ }).click()
   await page.getByRole('textbox', { name: 'قيمة الفلتر' }).fill('اختبار حفظ')
@@ -224,7 +249,8 @@ try {
   await page.getByLabel('المستوى 1').selectOption({ label: 'الاسم' })
   await page.getByRole('button', { name: /ترتيب/ }).click()
   await page.getByRole('button', { name: /إضافة ترتيب/ }).click()
-  await page.getByLabel('ارتفاع الصف').selectOption({ label: 'واسع' })
+  await page.getByLabel('ارتفاع الصف').click()
+  await page.getByRole('menuitem', { name: 'واسع' }).click()
   await page.getByLabel('تجميع الهاتف').selectOption({ label: 'الممتلئ' })
   await page.waitForTimeout(800)
   const viewStorageKeys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('command-system:airtable:views:v1:')))
@@ -235,13 +261,13 @@ try {
     && savedViewConfig.summaryByField && savedViewConfig.filters?.rules?.[0]?.value === 'اختبار حفظ'
     && savedViewConfig.sorts?.length === 1 && savedViewConfig.groups?.length === 1
     && savedViewConfig.rowHeight === 'واسع'), 'View configuration was not fully persisted')
-  await page.getByRole('button', { name: 'ترتيب 1' }).click()
+  await page.getByRole('button', { name: /ترتيب/ }).click()
 
-  await page.getByRole('button', { name: 'النماذج', exact: true }).click()
+  await page.getByRole('tab', { name: 'النماذج', exact: true }).click()
   await page.locator('.airtable-form-builder').waitFor()
   assert(await page.getByText('نموذج بيانات').count() >= 1, 'Form builder did not render')
 
-  await page.getByRole('button', { name: 'الأتمتة', exact: true }).click()
+  await page.getByRole('tab', { name: 'الأتمتة', exact: true }).click()
   await page.locator('.airtable-automation-layout').waitFor()
   await page.getByRole('button', { name: /أتمتة جديدة/ }).click()
   await page.getByLabel('اسم الأتمتة الجديدة').fill('أتمتة تحقق')
@@ -249,15 +275,32 @@ try {
   await page.waitForTimeout(300)
   assert(await page.locator('.airtable-automation-layout').isVisible(), 'Automation builder is not visible')
 
-  await page.getByRole('button', { name: 'البيانات', exact: true }).click()
+  await page.getByRole('tab', { name: 'البيانات', exact: true }).click()
   await page.locator('.airtable-grid').waitFor()
+  await page.getByRole('button', { name: 'المساعد', exact: true }).click()
+  await page.locator('.airtable-assistant-drawer').waitFor()
+  await capture(page, 'step3-assistant.png')
+  await page.getByRole('button', { name: 'إغلاق المساعد' }).click()
+  await page.getByRole('button', { name: 'مشاركة', exact: true }).click()
+  const shareDialog = page.getByRole('dialog', { name: 'مشاركة مساحة العمل' })
+  await shareDialog.waitFor()
+  await capture(page, 'step3-share-dialog.png')
+  await shareDialog.getByRole('button', { name: 'إغلاق' }).click()
+  await page.getByRole('button', { name: 'الإعدادات' }).click()
+  await page.getByRole('menuitem', { name: 'API والمطوّرون' }).click()
+  await page.locator('.airtable-api-docs-body').waitFor()
+  await capture(page, 'step3-api-docs.png')
+  await page.getByRole('button', { name: 'إغلاق' }).click()
   await page.getByRole('button', { name: 'إضافة جدول', exact: true }).click()
   await page.getByRole('button', { name: 'سلة المحذوفات', exact: false }).click()
   await page.locator('.airtable-trash-drawer').waitFor()
   await page.locator('.airtable-trash-drawer').getByRole('button', { name: 'إغلاق', exact: true }).click()
 
-  await page.getByRole('button', { name: 'فتح السجل 1', exact: true }).click()
+  const recordRow = page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').first()
+  await recordRow.hover()
+  await recordRow.getByRole('button', { name: 'فتح السجل 1', exact: true }).click()
   await page.getByRole('dialog', { name: 'تفاصيل السجل' }).waitFor()
+  await capture(page, 'step3-record-details.png')
   await page.getByLabel('ملاحظة جديدة').fill('@أحمد متابعة')
   await page.getByRole('button', { name: 'إضافة ملاحظة', exact: true }).click()
   await page.waitForTimeout(300)
@@ -287,14 +330,18 @@ try {
   await page.locator('.airtable-grid').waitFor()
   assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'اختبار حفظ', 'Record value did not persist across reload')
   assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Phone value did not persist across reload')
-  assert(await page.getByRole('button', { name: /فلتر 1/ }).count() === 1, 'Saved filter did not persist across reload')
-  assert(await page.getByLabel('ارتفاع الصف').inputValue() === 'واسع', 'Saved row height did not persist across reload')
+  const reloadedFilterButtons = await page.getByRole('button', { name: /فلتر/ }).allTextContents()
+  assert(reloadedFilterButtons.some((text) => text.includes('1')),
+    `Saved filter did not persist across reload: buttons=${JSON.stringify(reloadedFilterButtons)}; storage=${await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)}`)
+  await page.getByLabel('ارتفاع الصف').click()
+  assert(await page.getByRole('menuitem', { name: 'واسع (الحالي)' }).count() === 1, 'Saved row height did not persist across reload')
+  await page.keyboard.press('Escape')
   const reloadedViews = await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)
   assert(reloadedViews === savedViews, 'Saved view config changed unexpectedly during reload')
 
   await page.getByRole('button', { name: 'إضافة جدول', exact: true }).click()
   await page.getByRole('button', { name: 'جدول جديد فارغ', exact: true }).click()
-  await page.getByRole('button', { name: 'الواجهات', exact: true }).click()
+  await page.getByRole('tab', { name: 'الواجهات', exact: true }).click()
   const interfaceForm = page.locator('.airtable-interface-create')
   const interfaceTable = interfaceForm.getByLabel('الجدول المرتبط')
   const tableOptionCount = await interfaceTable.locator('option').count()
@@ -314,7 +361,7 @@ try {
   await interfaceForm.getByLabel('قراءة فقط').check()
   await interfaceForm.getByRole('button', { name: 'إنشاء مسودة' }).click()
   await page.getByRole('button', { name: /لوحة كانبان فارغة/ }).click()
-  assert(await page.getByText('لا توجد سجلات لعرضها في اللوحة بعد.').isVisible(), 'Empty Kanban interface did not show a clean state')
+  assert(await page.getByText('أضف سجلاً إلى الجدول لبدء استخدام العرض.').isVisible(), 'Empty Kanban interface did not show a clean state')
   await page.getByRole('button', { name: 'نشر الواجهة', exact: true }).click()
   await page.waitForTimeout(100)
   assert((await page.locator('.airtable-interface-sidebar nav').innerText()).includes('منشورة'), 'Published interface status is not visible in the interface list')

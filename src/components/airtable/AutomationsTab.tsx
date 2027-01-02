@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Play } from 'lucide-react'
 import { executeAirtableOperation, type AirtableStoreContext } from '../../lib/airtable/store'
+import { EmptyState, Tabs } from '../ui'
 
 const TRIGGERS = [
   'record_created','record_updated','record_matches_conditions','record_enters_view',
@@ -88,12 +89,21 @@ export function AutomationsTab({
               <i className={enabled[automation.id] ? 'switch on' : 'switch'} onClick={(event) => { event.stopPropagation(); setEnabled((current) => ({ ...current, [automation.id]: !current[automation.id] })) }} aria-label={enabled[automation.id] ? 'مفعلة' : 'متوقفة'} />
             </button>
           ))}
+          {!automations.length && <EmptyState title="لا توجد أتمتة بعد" description="أنشئ أتمتة جديدة لتبدأ." icon={Play} />}
         </aside>
         <div className="airtable-panel automation-builder">
-          <div className="airtable-interface-switcher">
-            <button type="button" className={subTab === 'editor' ? 'active' : undefined} onClick={() => setSubTab('editor')}>المحرّر البسيط</button>
-            <button type="button" className={subTab === 'integrations' ? 'active' : undefined} onClick={() => setSubTab('integrations')}>التكاملات</button>
-            <button type="button" className={subTab === 'runs' ? 'active' : undefined} onClick={() => setSubTab('runs')}>سجل التشغيل</button>
+          <div className="airtable-automation-tabs">
+            <Tabs
+              listOnly
+              value={subTab}
+              onValueChange={(value) => setSubTab(value as typeof subTab)}
+              ariaLabel="أقسام الأتمتة"
+              items={[
+                { value: 'editor', label: 'المحرّر البسيط', content: null },
+                { value: 'integrations', label: 'التكاملات', content: null },
+                { value: 'runs', label: 'سجل التشغيل', content: null },
+              ]}
+            />
           </div>
           {subTab === 'editor' && (
             <>
@@ -124,7 +134,7 @@ export function AutomationsTab({
               })}>{connected.has(name) ? 'مرتبط' : 'ربط'}</button></div>
             ))}
           </div>}
-          {subTab === 'runs' && <div className="airtable-run-log"><strong>آخر تشغيل</strong><span>نجح قبل 4 دقائق · 3 خطوات مكتملة</span></div>}
+          {subTab === 'runs' && <EmptyState title="لا توجد سجلات تشغيل" description="ستظهر نتائج التشغيل هنا عند توفر سجل فعلي." icon={Play} />}
         </div>
       </div>
     </section>

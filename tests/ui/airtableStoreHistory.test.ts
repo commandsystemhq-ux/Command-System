@@ -101,8 +101,8 @@ describe('Airtable persisted view settings and operation history', () => {
       name: 'الاسم',
       field_type: 'single_line_text',
       is_primary: true,
-      position: 'a0',
     })
+    expect(primaryField.position).toMatch(/^[0-9A-Za-z]{12}$/)
 
     await expect(executeAirtableOperation(context, 'delete_at_field', {
       p_field_id: String(primaryField.id),
@@ -128,5 +128,34 @@ describe('Airtable persisted view settings and operation history', () => {
     expect(await loadAirtableSnapshot(context)).toMatchObject({ tables: [], fields: [] })
     await redoAirtableOperation(context, baseId)
     expect((await loadAirtableSnapshot(context)).fields).toContainEqual(primaryField)
+  })
+
+  it('creates and reloads another field after the valid primary field position', async () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+      dispatchEvent: () => true,
+    })
+
+    const tableId = await executeAirtableOperation(context, 'create_at_table', {
+      p_base_id: baseId,
+      p_name: 'Fields',
+    }, baseId)
+    const fieldId = await executeAirtableOperation(context, 'create_at_field', {
+      p_table_id: tableId,
+      p_name: 'الهاتف',
+      p_field_type: 'phone',
+    }, baseId)
+    const reloaded = await loadAirtableSnapshot(context)
+    expect(reloaded.fields.find((field) => field.id === fieldId)).toMatchObject({
+      table_id: tableId,
+      name: 'الهاتف',
+      field_type: 'phone',
+      is_primary: false,
+    })
   })
 })

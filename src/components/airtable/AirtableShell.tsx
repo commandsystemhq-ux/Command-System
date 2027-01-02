@@ -133,6 +133,15 @@ export function AirtableShell({ system }: { system: CommandSystem }) {
   const [baseImportError, setBaseImportError] = useState('')
   const [airtableSnapshot, setAirtableSnapshot] = useState<AirtableSnapshot | null>(null)
   const [airtableLoadError, setAirtableLoadError] = useState('')
+  useEffect(() => {
+    const root = document.documentElement
+    const previousTheme = root.dataset.uiTheme
+    root.dataset.uiTheme = dark ? 'dark' : 'light'
+    return () => {
+      if (previousTheme) root.dataset.uiTheme = previousTheme
+      else delete root.dataset.uiTheme
+    }
+  }, [dark])
   const [workspaceLoadErrorCode, setWorkspaceLoadErrorCode] = useState('')
   const [airtableLoading, setAirtableLoading] = useState(true)
   const [workspaceLoadAttempt, setWorkspaceLoadAttempt] = useState(0)

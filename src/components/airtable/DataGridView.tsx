@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent as ReactClipboardEvent, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type SetStateAction } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent as ReactClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import {
+  ArrowRight,
   ArrowLeftRight,
   BarChart3,
   CalendarDays,
@@ -72,7 +73,7 @@ import {
   missingRequiredViewFields,
   parseLocationCoordinates,
 } from '../../lib/airtable/viewHelpers'
-import { Button, EmptyState, IconButton, Menu, Popover, SearchInput, ToolbarButton } from '../ui'
+import { Button, Dialog, EmptyState, IconButton, Menu, Popover, SearchInput, ToolbarButton } from '../ui'
 
 type Field = AirtableFieldDefinition
 type FieldType = AirtableFieldType
@@ -97,7 +98,6 @@ type ViewSnapshot = {
   summaryByField: Record<string, string>
   viewSettings: Record<string, string>
 }
-type FieldPopoverPosition = { top: number; left: number; maxHeight: number }
 type GridRenderItem =
   | { kind: 'group'; key: string; fieldId: string; value: string; depth: number; count: number }
   | { kind: 'row'; row: Row }
@@ -114,6 +114,24 @@ const VIEW_TYPES: ReadonlyArray<{ id: ViewType; label: string; icon: LucideIcon 
   { id: 'list', label: 'قائمة هرمية', icon: List },
   { id: 'map', label: 'خريطة', icon: MapPin },
 ]
+
+const FIELD_TYPE_GROUPS: ReadonlyArray<{ label: string; types: readonly FieldType[] }> = [
+  { label: 'النص', types: ['single_line_text', 'long_text'] },
+  { label: 'الأرقام', types: ['number', 'currency', 'percent', 'rating', 'duration', 'autonumber'] },
+  { label: 'الاختيارات', types: ['single_select', 'multi_select', 'checkbox'] },
+  { label: 'التواريخ', types: ['date_time', 'created_time', 'last_modified_time'] },
+  { label: 'التواصل', types: ['phone', 'email', 'url', 'user'] },
+  { label: 'متقدم', types: ['attachment', 'linked_record', 'lookup', 'count', 'rollup', 'formula', 'barcode', 'button', 'created_by', 'last_modified_by'] },
+]
+
+const FIELD_TYPE_LABELS: Partial<Record<FieldType, string>> = {
+  single_line_text: 'نص قصير',
+  phone: 'هاتف',
+  url: 'رابط',
+  linked_record: 'ربط بسجل',
+  formula: 'معادلة Formula',
+  button: 'زر Button',
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -464,9 +482,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [selectedCell, setSelectedCell] = useState<{ rowId: string; fieldId: string } | null>(null)
   const [expandedRow, setExpandedRow] = useState<Row | null>(null)
   const [fieldModal, setFieldModal] = useState(false)
+  const [fieldStep, setFieldStep] = useState<'picker' | 'configure'>('picker')
+  const [fieldAdvancedOpen, setFieldAdvancedOpen] = useState(false)
   const [fieldSearch, setFieldSearch] = useState('')
   const [newFieldDefaultValue, setNewFieldDefaultValue] = useState('')
-  const [fieldPopoverPosition, setFieldPopoverPosition] = useState<FieldPopoverPosition>({ top: 72, left: 12, maxHeight: 560 })
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null)
   const [newFieldName, setNewFieldName] = useState('')
   const [newFieldType, setNewFieldType] = useState<FieldType>('single_line_text')
@@ -475,6 +494,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [newFieldOptions, setNewFieldOptions] = useState<Record<string, unknown>>({})
   const [fieldError, setFieldError] = useState('')
   const [toolbarMenu, setToolbarMenu] = useState<string | null>(null)
+  const setToolbarPopoverOpen = (menu: string, open: boolean) => {
+    if (open) {
+      window.setTimeout(() => setToolbarMenu(menu), 0)
+      return
+    }
+    setToolbarMenu((current) => current === menu ? null : current)
+  }
   const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set())
   const [tableMenu, setTableMenu] = useState<string | null>(null)
   const [hiddenTables, setHiddenTables] = useState<Set<string>>(() => {
@@ -485,7 +511,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       return new Set()
     }
   })
-  const [rowMenu, setRowMenu] = useState<string | null>(null)
   const [draggedField, setDraggedField] = useState<string | null>(null)
   const [addMenu, setAddMenu] = useState(false)
   const [importError, setImportError] = useState('')
@@ -522,8 +547,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   })())
   const fileRef = useRef<HTMLInputElement>(null)
   const addFieldAnchorRef = useRef<HTMLButtonElement>(null)
-  const fieldPopoverRef = useRef<HTMLDivElement>(null)
-  const fieldPopoverAnchorRef = useRef<HTMLElement | null>(null)
   const hydratedViewTableRef = useRef<string | null>(null)
   const skipViewPersistRef = useRef<string | null>(null)
   const lastViewConfigRef = useRef<Map<string, string>>(new Map())
@@ -569,40 +592,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     const grid = gridWrapRef.current
     if (grid) grid.scrollLeft = grid.scrollWidth
   }, [activeTable])
-
-  useLayoutEffect(() => {
-    if (!fieldModal) return
-    const positionPopover = () => {
-      const anchor = (fieldPopoverAnchorRef.current ?? addFieldAnchorRef.current)?.getBoundingClientRect()
-      const header = document.querySelector('.airtable-topbar')?.getBoundingClientRect()
-      if (!anchor) return
-      const gap = 12
-      const width = Math.min(390, window.innerWidth - gap * 2)
-      const headerBottom = (header?.bottom ?? 0) + 8
-      const preferredHeight = Math.min(620, window.innerHeight - headerBottom - gap)
-      const popoverHeight = fieldPopoverRef.current?.getBoundingClientRect().height || preferredHeight
-      let left = anchor.right - width
-      if (left < gap) left = anchor.left
-      left = Math.max(gap, Math.min(left, window.innerWidth - width - gap))
-      let top = anchor.bottom + 8
-      if (top + popoverHeight > window.innerHeight - gap) {
-        top = Math.max(headerBottom, anchor.top - popoverHeight - 8)
-      }
-      top = Math.max(headerBottom, Math.min(top, window.innerHeight - 180))
-      setFieldPopoverPosition({
-        top,
-        left,
-        maxHeight: Math.max(180, Math.min(620, window.innerHeight - top - gap)),
-      })
-    }
-    positionPopover()
-    window.addEventListener('resize', positionPopover)
-    window.addEventListener('scroll', positionPopover, true)
-    return () => {
-      window.removeEventListener('resize', positionPopover)
-      window.removeEventListener('scroll', positionPopover, true)
-    }
-  }, [fieldModal])
 
   useEffect(() => {
     const refreshAfterHistory = async () => {
@@ -880,9 +869,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       ...automatic,
     }])
   }
-  const openNewFieldEditor = (event?: ReactMouseEvent<HTMLButtonElement>) => {
-    fieldPopoverAnchorRef.current = event?.currentTarget ?? addFieldAnchorRef.current
+  const openNewFieldEditor = () => {
     setEditingFieldId(null)
+    setFieldStep('picker')
+    setFieldAdvancedOpen(false)
     setNewFieldName('')
     setNewFieldType('single_line_text')
     setNewFormula('')
@@ -893,9 +883,10 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setFieldError('')
     setFieldModal(true)
   }
-  const openFieldEditor = (field: Field, event?: ReactMouseEvent<HTMLButtonElement>) => {
-    fieldPopoverAnchorRef.current = event?.currentTarget ?? addFieldAnchorRef.current
+  const openFieldEditor = (field: Field) => {
     setEditingFieldId(field.id)
+    setFieldStep('configure')
+    setFieldAdvancedOpen(false)
     setNewFieldName(field.name)
     setNewFieldType(field.type)
     const formulaAst = readFormulaAst(field.options?.formulaAst)
@@ -909,8 +900,18 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     setFieldError('')
     setFieldModal(true)
   }
-  const searchedFieldTypes = AIRTABLE_FIELD_TYPES.filter(({ id, label }) =>
-    `${id} ${label}`.toLocaleLowerCase('ar').includes(fieldSearch.trim().toLocaleLowerCase('ar')))
+  const searchedFieldGroups = FIELD_TYPE_GROUPS.map((group) => ({
+    ...group,
+    types: group.types.flatMap((type) => {
+      const definition = AIRTABLE_FIELD_TYPES.find((item) => item.id === type)
+      if (!definition) return []
+      const label = FIELD_TYPE_LABELS[type] ?? definition.label
+      const query = `${group.label} ${type} ${definition.label} ${label}`.toLocaleLowerCase('ar')
+      return query.includes(fieldSearch.trim().toLocaleLowerCase('ar'))
+        ? [{ ...definition, label }]
+        : []
+    }),
+  })).filter((group) => group.types.length > 0)
   const currentEditingField = fields.find((field) => field.id === editingFieldId)
   const conversionPreview = currentEditingField && currentEditingField.type !== newFieldType
     ? rows.reduce((result, row) => {
@@ -1125,8 +1126,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           }
         }
       }
-    } catch {
-      setFieldError('تعذّر إنشاء الحقل. تحقّق من الاتصال ثم أعد المحاولة.')
+    } catch (error) {
+      const reason = error instanceof Error && /^[A-Z0-9_:-]{1,80}$/.test(error.message)
+        ? ` (${error.message})`
+        : ''
+      setFieldError(`تعذّر إنشاء الحقل. تحقّق من الاتصال ثم أعد المحاولة.${reason}`)
       return
     }
     const addedField: Field = {
@@ -1767,7 +1771,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         p_table_id: activeTableId,
         p_name: missing.label,
         p_field_type: missing.type,
-        p_options: missing.type === 'single_select' ? { choices: 'جديد,قيد التنفيذ,مكتمل' } : {},
+        p_options: {},
         p_default_value: null,
         p_is_primary: false,
         p_position: 'a0',
@@ -1777,7 +1781,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         name: missing.label,
         type: missing.type,
         width: 160,
-        options: missing.type === 'single_select' ? { choices: 'جديد,قيد التنفيذ,مكتمل' } : {},
+        options: {},
       }])
       setViewSettings((current) => ({
         ...current,
@@ -1790,7 +1794,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     }
   }
   const kanbanStatusField = fields.find((field) => field.type === 'single_select')?.id ?? 'status'
-  const kanbanStatuses = String(fields.find((field) => field.id === kanbanStatusField)?.options?.choices ?? 'جديد,مؤهل,محجوز,مكتمل').split(',').map((status) => status.trim()).filter(Boolean)
+  const kanbanStatuses = String(fields.find((field) => field.id === kanbanStatusField)?.options?.choices ?? '').split(',').map((status) => status.trim()).filter(Boolean)
   const hierarchyField = fields.find((field) => field.type === 'linked_record' && field.options?.linkedTable === activeTable)
   const parentIds = (row: Row) => {
     if (!hierarchyField) return []
@@ -1921,45 +1925,46 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             active={viewsOpen}
             onClick={() => setViewsOpen((value) => !value)}
           />
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton
+          <Popover
+            open={toolbarMenu === 'view'}
+            onOpenChange={(open) => setToolbarPopoverOpen('view', open)}
+            className="airtable-toolbar-popover"
+            trigger={<ToolbarButton
               icon={VIEW_TYPES.find(({ id }) => id === viewType)?.icon ?? Table2}
               label={`عرض ${VIEW_TYPES.find(({ id }) => id === viewType)?.label ?? 'جدول'}`}
               trailing={<ChevronDown className="airtable-view-selector-chevron" size={16} strokeWidth={1.75} aria-hidden="true" />}
-              onClick={() => setToolbarMenu((value) => value === 'view' ? null : 'view')}
-              aria-expanded={toolbarMenu === 'view'}
-            />
-            {toolbarMenu === 'view' && (
-              <div className="airtable-toolbar-popover">
-                {VIEW_TYPES.map(({ id, label }) => (
-                  <button type="button" key={id} onClick={() => { changeView(id); setToolbarMenu(null) }}>{label}</button>
-                ))}
-              </div>
-            )}
-          </div>
+            />}
+          >
+            {VIEW_TYPES.map(({ id, label }) => (
+              <button type="button" key={id} onClick={() => { changeView(id); setToolbarMenu(null) }}>{label}</button>
+            ))}
+          </Popover>
         </div>
         <div className="airtable-view-actions">
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton
+          <Popover
+            open={toolbarMenu === 'hide'}
+            onOpenChange={(open) => setToolbarPopoverOpen('hide', open)}
+            className="airtable-toolbar-popover fields-popover"
+            trigger={<ToolbarButton
               icon={EyeOff}
               label="إخفاء حقول"
               count={hiddenFields.size || undefined}
               active={hiddenFields.size > 0}
-              onClick={() => setToolbarMenu((value) => value === 'hide' ? null : 'hide')}
-              aria-expanded={toolbarMenu === 'hide'}
-            />
-            {toolbarMenu === 'hide' && <div className="airtable-toolbar-popover fields-popover">
+            />}
+          >
               {fields.map((field) => <label key={field.id} title={field.id === primaryFieldId ? 'لا يمكن إخفاء الحقل الأساسي' : undefined}><input type="checkbox" disabled={field.id === primaryFieldId} checked={!hiddenFields.has(field.id)} onChange={(event) => setHiddenFields((current) => {
                 const next = new Set(current)
                 if (event.target.checked) next.delete(field.id); else next.add(field.id)
                 return next
               })} /> {field.name}</label>)}
               <button type="button" onClick={() => setHiddenFields(new Set())}>إظهار الكل</button>
-            </div>}
-          </div>
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton icon={ListFilter} label="فلتر" count={activeFilterCount || undefined} active={activeFilterCount > 0} onClick={() => setToolbarMenu((value) => value === 'filter' ? null : 'filter')} aria-expanded={toolbarMenu === 'filter'} />
-            {toolbarMenu === 'filter' && <div className="airtable-toolbar-popover filter-popover">
+          </Popover>
+          <Popover
+            open={toolbarMenu === 'filter'}
+            onOpenChange={(open) => setToolbarPopoverOpen('filter', open)}
+            className="airtable-toolbar-popover filter-popover"
+            trigger={<ToolbarButton icon={ListFilter} label="فلتر" count={activeFilterCount || undefined} active={activeFilterCount > 0} />}
+          >
               <label>تطابق <select value={filterLogic} onChange={(event) => setFilterLogic(event.target.value as 'و' | 'أو')}><option>و</option><option>أو</option></select></label>
               {filterRules.map((rule, index) => {
                 const field = fields.find((item) => item.id === rule.fieldId)
@@ -1979,11 +1984,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               {filterGroups.map((group) => renderNestedFilterGroup(group, 1))}
               <button type="button" onClick={() => setFilterGroups((current) => [...current, { id: crypto.randomUUID(), logic: 'و', rules: [], groups: [] }])}><Plus size={13} /> إضافة مجموعة</button>
               <button type="button" onClick={() => { setFilterRules([]); setFilterGroups([]) }}>مسح الفلاتر</button>
-            </div>}
-          </div>
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton icon={Layers} label="تجميع" count={groupFields.length || (groupField ? 1 : 0) || undefined} active={Boolean(groupFields.length || groupField)} onClick={() => setToolbarMenu((value) => value === 'group' ? null : 'group')} aria-expanded={toolbarMenu === 'group'} />
-            {toolbarMenu === 'group' && <div className="airtable-toolbar-popover">
+          </Popover>
+          <Popover
+            open={toolbarMenu === 'group'}
+            onOpenChange={(open) => setToolbarPopoverOpen('group', open)}
+            className="airtable-toolbar-popover"
+            trigger={<ToolbarButton icon={Layers} label="تجميع" count={groupFields.length || (groupField ? 1 : 0) || undefined} active={Boolean(groupFields.length || groupField)} />}
+          >
               <strong>تجميع حسب (حتى 3 مستويات)</strong>
               {[0, 1, 2].map((level) => <label key={level}>المستوى {level + 1}<select value={groupFields[level] ?? (level === 0 ? groupField : '')} onChange={(event) => {
                 const next = groupFields.length ? [...groupFields] : groupField ? [groupField] : []
@@ -1994,11 +2001,13 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                 setCollapsedGroups(new Set())
               }}><option value="">بدون تجميع</option>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>)}
               {(groupFields.length || groupField) && <button type="button" onClick={() => { setGroupField(''); setGroupFields([]); setCollapsedGroups(new Set()) }}>إزالة التجميع</button>}
-            </div>}
-          </div>
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton icon={ArrowUpDown} label="ترتيب" count={sortRules.length || undefined} active={sortRules.length > 0} onClick={() => setToolbarMenu((value) => value === 'sort' ? null : 'sort')} aria-expanded={toolbarMenu === 'sort'} />
-            {toolbarMenu === 'sort' && <div className="airtable-toolbar-popover filter-popover">
+          </Popover>
+          <Popover
+            open={toolbarMenu === 'sort'}
+            onOpenChange={(open) => setToolbarPopoverOpen('sort', open)}
+            className="airtable-toolbar-popover filter-popover"
+            trigger={<ToolbarButton icon={ArrowUpDown} label="ترتيب" count={sortRules.length || undefined} active={sortRules.length > 0} />}
+          >
               {sortRules.map((rule, index) => <div className="airtable-rule" key={index}>
                 <select aria-label="حقل الترتيب" value={rule.fieldId} onChange={(event) => setSortRules((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fieldId: event.target.value } : item))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select>
                 <select aria-label="اتجاه الترتيب" value={rule.direction} onChange={(event) => setSortRules((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, direction: event.target.value as SortRule['direction'] } : item))}><option value="asc">تصاعدي</option><option value="desc">تنازلي</option></select>
@@ -2006,15 +2015,16 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               </div>)}
               <button type="button" onClick={() => setSortRules((current) => [...current, { fieldId: primaryFieldId ?? 'name', direction: 'asc' }])}><Plus size={13} /> إضافة ترتيب</button>
               <button type="button" onClick={() => setSortRules([])}>مسح الترتيب</button>
-            </div>}
-          </div>
-          <div className="airtable-toolbar-popover-wrap">
-            <ToolbarButton icon={PaintBucket} label="تلوين" active={Boolean(rowColor)} onClick={() => setToolbarMenu((value) => value === 'color' ? null : 'color')} aria-expanded={toolbarMenu === 'color'} />
-            {toolbarMenu === 'color' && <div className="airtable-toolbar-popover">
+          </Popover>
+          <Popover
+            open={toolbarMenu === 'color'}
+            onOpenChange={(open) => setToolbarPopoverOpen('color', open)}
+            className="airtable-toolbar-popover"
+            trigger={<ToolbarButton icon={PaintBucket} label="تلوين" active={Boolean(rowColor)} />}
+          >
               <strong>تلوين حسب الحالة</strong>
               <select value={rowColor} onChange={(event) => setRowColor(event.target.value)} aria-label="حقل تلوين الصف"><option value="">بدون تلوين</option>{fields.filter((field) => field.type === 'single_select').map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select>
-            </div>}
-          </div>
+          </Popover>
           <Menu
             trigger={<IconButton icon={Rows3} label="ارتفاع الصف" />}
             items={(['مضغوط', 'متوسط', 'واسع', 'كبير جداً'] as const).map((value) => ({
@@ -2098,39 +2108,48 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                       setDraggedField(null)
                     }} style={{ width: field.width, position: 'relative', ...(pinnedFields.has(field.id) ? { position: 'sticky', right: pinnedOffset(field.id), zIndex: 2 } : {}) }}>
                       <span title={field.description || (field.id === primaryFieldId ? 'الحقل الأساسي لا يمكن إخفاؤه أو حذفه أو نقله.' : undefined)}><FieldIcon size={16} strokeWidth={1.75} aria-hidden="true" /> {field.name}{field.id === primaryFieldId && <small aria-label="حقل أساسي"><Star size={10} /></small>}</span>
-                      <button type="button" title="قائمة الحقل" onClick={() => setToolbarMenu((value) => value === `field:${field.id}` ? null : `field:${field.id}`)}><ChevronDown size={13} /></button>
-                      {toolbarMenu === `field:${field.id}` && <div className="airtable-toolbar-popover field-menu">
-                          <button type="button" onClick={(event) => { openFieldEditor(field, event); setToolbarMenu(null) }}>تعديل الحقل</button>
-                        <button type="button" disabled={field.id === primaryFieldId} title={field.id === primaryFieldId ? 'لا يمكن إخفاء الحقل الأساسي' : undefined} onClick={() => { setHiddenFields((current) => new Set(current).add(field.id)); setToolbarMenu(null) }}>إخفاء الحقل</button>
-                        <button type="button" onClick={() => {
-                          const name = window.prompt('اسم الحقل', field.name)?.trim()
-                          if (name) setFields((current) => current.map((item) => item.id === field.id ? { ...item, name } : item))
-                          setToolbarMenu(null)
-                        }}>إعادة تسمية</button>
-                        <button type="button" onClick={() => { setPinnedFields((current) => {
-                          const next = new Set(current)
-                          if (next.has(field.id)) next.delete(field.id); else next.add(field.id)
-                          return next
-                        }); setToolbarMenu(null) }}>{pinnedFields.has(field.id) ? 'إلغاء تثبيت العمود' : 'تثبيت العمود'}</button>
-                        <button type="button" disabled={field.id === primaryFieldId} onClick={() => {
-                          setFields((current) => {
-                            const index = current.findIndex((item) => item.id === field.id)
-                            if (index < 2) return current
-                            const next = [...current]
-                            ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
+                      <Menu
+                        trigger={<IconButton icon={ChevronDown} label={`قائمة الحقل ${field.name}`} />}
+                        items={[
+                          { label: 'تعديل الحقل', onSelect: () => window.setTimeout(() => openFieldEditor(field), 0) },
+                          {
+                            label: 'إخفاء الحقل',
+                            disabled: field.id === primaryFieldId,
+                            onSelect: () => setHiddenFields((current) => new Set(current).add(field.id)),
+                          },
+                          { label: 'إعادة تسمية', onSelect: () => {
+                            const name = window.prompt('اسم الحقل', field.name)?.trim()
+                            if (name) setFields((current) => current.map((item) => item.id === field.id ? { ...item, name } : item))
+                          } },
+                          { label: pinnedFields.has(field.id) ? 'إلغاء تثبيت العمود' : 'تثبيت العمود', onSelect: () => setPinnedFields((current) => {
+                            const next = new Set(current)
+                            if (next.has(field.id)) next.delete(field.id); else next.add(field.id)
                             return next
-                          })
-                          setToolbarMenu(null)
-                        }}>نقل العمود لليسار</button>
-                        <button type="button" onClick={() => {
-                          const duplicate = { ...field, id: `field-${Date.now()}`, name: `${field.name} نسخة` }
-                          const index = fields.findIndex((item) => item.id === field.id)
-                          setFields((current) => [...current.slice(0, index + 1), duplicate, ...current.slice(index + 1)])
-                          setRows((current) => current.map((row) => ({ ...row, [duplicate.id]: row[field.id] ?? '' })))
-                          setToolbarMenu(null)
-                        }}>تكرار الحقل</button>
-                        <button type="button" disabled={field.id === primaryFieldId} title={field.id === primaryFieldId ? 'لا يمكن حذف الحقل الأساسي' : undefined} onClick={() => void deleteField(field)}>حذف الحقل</button>
-                      </div>}
+                          }) },
+                          {
+                            label: 'نقل العمود لليسار',
+                            disabled: field.id === primaryFieldId,
+                            onSelect: () => setFields((current) => {
+                              const index = current.findIndex((item) => item.id === field.id)
+                              if (index < 2) return current
+                              const next = [...current]
+                              ;[next[index - 1], next[index]] = [next[index], next[index - 1]]
+                              return next
+                            }),
+                          },
+                          { label: 'تكرار الحقل', onSelect: () => {
+                            const duplicate = { ...field, id: `field-${Date.now()}`, name: `${field.name} نسخة` }
+                            const index = fields.findIndex((item) => item.id === field.id)
+                            setFields((current) => [...current.slice(0, index + 1), duplicate, ...current.slice(index + 1)])
+                            setRows((current) => current.map((row) => ({ ...row, [duplicate.id]: row[field.id] ?? '' })))
+                          } },
+                          {
+                            label: 'حذف الحقل',
+                            disabled: field.id === primaryFieldId,
+                            onSelect: () => void deleteField(field),
+                          },
+                        ]}
+                      />
                       <button type="button" className="airtable-column-resize" aria-label={`تغيير عرض ${field.name}`} onPointerDown={(event) => {
                         event.preventDefault()
                         const startX = event.clientX
@@ -2145,7 +2164,149 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                       }} />
                     </div>
                   })}
-                  <button ref={addFieldAnchorRef} type="button" className="airtable-add-column" onClick={openNewFieldEditor} aria-label="إضافة عمود"><Plus size={15} /></button>
+                  <Popover
+                    open={fieldModal}
+                    onOpenChange={(open) => {
+                      if (!open) {
+                        setFieldModal(false)
+                        setEditingFieldId(null)
+                      }
+                    }}
+                    className="airtable-field-popover"
+                    ariaLabel={editingFieldId ? 'تعديل حقل' : 'إضافة حقل'}
+                    side="bottom"
+                    align="start"
+                    sideOffset={4}
+                    trigger={<button ref={addFieldAnchorRef} type="button" className="airtable-add-column" onClick={openNewFieldEditor} aria-label="إضافة عمود"><Plus size={16} strokeWidth={1.75} /></button>}
+                  >
+                    <div className="airtable-field-editor" aria-label={editingFieldId ? 'تعديل الحقل' : 'إضافة حقل'}>
+                      <header className="airtable-field-editor-header">
+                        {fieldStep === 'configure' && !editingFieldId
+                          ? <IconButton icon={ArrowRight} label="العودة لاختيار النوع" onClick={() => { setFieldStep('picker'); setFieldError('') }} />
+                          : <span />}
+                        <strong>{editingFieldId ? 'تعديل الحقل' : fieldStep === 'picker' ? 'حقل جديد' : 'إعداد الحقل'}</strong>
+                        <IconButton icon={X} label="إغلاق" onClick={() => { setFieldModal(false); setEditingFieldId(null) }} />
+                      </header>
+                      {fieldStep === 'picker' && !editingFieldId ? (
+                        <div className="airtable-field-picker">
+                          <SearchInput
+                            label="البحث عن نوع الحقل"
+                            value={fieldSearch}
+                            onChange={(event) => setFieldSearch(event.target.value)}
+                            placeholder="ابحث عن نوع الحقل"
+                          />
+                          <div className="airtable-field-groups" aria-label="أنواع الحقول">
+                            {searchedFieldGroups.length ? searchedFieldGroups.map((group) => (
+                              <section key={group.label} aria-label={group.label}>
+                                <h3>{group.label}</h3>
+                                {group.types.map(({ id, label, icon: Icon, computed }) => (
+                                  <button
+                                    type="button"
+                                    className="airtable-field-type-option"
+                                    key={id}
+                                    disabled={(fields.length === 0 || editingFieldId === primaryFieldId) && !PRIMARY_FIELD_TYPES.has(id)}
+                                    aria-pressed={newFieldType === id}
+                                    title={computed ? 'قيمة محسوبة تلقائيًا، للقراءة فقط' : undefined}
+                                    onClick={() => {
+                                      setNewFieldType(id)
+                                      setNewFieldOptions({})
+                                      setNewFieldDefaultValue('')
+                                      setFieldStep('configure')
+                                      setFieldError('')
+                                    }}
+                                  >
+                                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                                    <span>{label}</span>
+                                  </button>
+                                ))}
+                              </section>
+                            )) : <EmptyState title="لا توجد أنواع مطابقة" description="جرّب كلمة بحث أخرى." icon={Search} />}
+                          </div>
+                          {fieldError && <p className="airtable-form-error" role="alert">{fieldError}</p>}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="airtable-field-config">
+                            <label className="airtable-field-name">اسم الحقل
+                              <input autoFocus value={newFieldName} onChange={(event) => setNewFieldName(event.target.value)} placeholder="اكتب اسم الحقل" />
+                            </label>
+                            <div className="airtable-field-selected-type">
+                              {(() => {
+                                const definition = AIRTABLE_FIELD_TYPES.find((item) => item.id === newFieldType)
+                                const Icon = definition?.icon ?? Table2
+                                return <><Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{FIELD_TYPE_LABELS[newFieldType] ?? definition?.label}</span></>
+                              })()}
+                              {!editingFieldId && <Button variant="ghost" type="button" onClick={() => { setFieldStep('picker'); setFieldError('') }}>تغيير النوع</Button>}
+                            </div>
+                            {conversionPreview && <p className={conversionPreview.lossy ? 'airtable-form-error' : 'airtable-computed-note'} role="status">
+                              معاينة التحويل: {conversionPreview.total} قيمة · {conversionPreview.lossy ? `قد تفقد ${conversionPreview.lossy} قيمة بيانات` : 'لا يُتوقع فقد بيانات'}
+                            </p>}
+                            {newFieldType === 'formula' && <label>المعادلة
+                              <input list="airtable-formula-suggestions" value={newFormula} onChange={(event) => setNewFormula(event.target.value)} placeholder="اكتب معادلة" dir="ltr" />
+                              <datalist id="airtable-formula-suggestions">
+                                {fields.map((field) => <option key={field.id} value={`{${field.name}}`} />)}
+                                {Object.values(FORMULA_SIGNATURES).map((signature) => <option key={signature} value={signature} />)}
+                              </datalist>
+                            </label>}
+                            {newFieldType === 'currency' && <label>العملة<select value={String(newFieldOptions.currency ?? 'SAR')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, currency: event.target.value }))}>{['SAR', 'AED', 'KWD', 'EGP', 'USD', 'EUR'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>}
+                            {newFieldType === 'number' && <label>الدقة العشرية<select value={String(newFieldOptions.precision ?? 2)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, precision: Number(event.target.value) }))}>{[0, 1, 2, 3, 4, 5, 6].map((precision) => <option key={precision} value={precision}>{precision}</option>)}</select></label>}
+                            {newFieldType === 'percent' && <label>طريقة العرض<select value={String(newFieldOptions.display ?? 'bar')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, display: event.target.value }))}><option value="bar">شريط ونسبة</option><option value="number">رقم ونسبة</option></select></label>}
+                            {newFieldType === 'long_text' && <>
+                              <label className="airtable-field-checkbox"><input type="checkbox" checked={Boolean(newFieldOptions.richText)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, richText: event.target.checked }))} /> تفعيل تنسيق النص</label>
+                              <label className="airtable-field-checkbox"><input type="checkbox" checked={Boolean(newFieldOptions.aiReady)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, aiReady: event.target.checked }))} /> السماح باستخدام الحقل مع المساعد</label>
+                            </>}
+                            {newFieldType === 'duration' && <label>تنسيق المدة<select value={String(newFieldOptions.durationFormat ?? 'h:mm')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, durationFormat: event.target.value }))}><option>h:mm</option><option>h:mm:ss</option><option>h:mm:ss.s</option></select></label>}
+                            {newFieldType === 'date_time' && <label className="airtable-field-checkbox"><input type="checkbox" checked={Boolean(newFieldOptions.includeTime)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, includeTime: event.target.checked }))} /> تضمين الوقت</label>}
+                            {(newFieldType === 'single_select' || newFieldType === 'multi_select') && <>
+                              <label>الخيارات (افصل بينها بفاصلة)<input value={String(newFieldOptions.choices ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, choices: event.target.value }))} /></label>
+                              <label>لون الشارات<input type="color" value={String(newFieldOptions.color ?? '#14D3FF')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, color: event.target.value }))} /></label>
+                            </>}
+                            {newFieldType === 'rating' && <>
+                              <label>أقصى تقييم<select value={String(newFieldOptions.maxRating ?? 5)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, maxRating: Number(event.target.value) }))}><option value="5">1–5</option><option value="10">1–10</option></select></label>
+                              <label>الرمز<select value={String(newFieldOptions.ratingIcon ?? 'star')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, ratingIcon: event.target.value }))}><option value="star">نجوم</option><option value="heart">قلوب</option><option value="flag">أعلام</option></select></label>
+                            </>}
+                            {newFieldType === 'attachment' && <label>مصدر المرفق<select value={String(newFieldOptions.source ?? 'url')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, source: event.target.value }))}><option value="url">رابط ملف</option><option value="upload">رفع ملف من الجهاز</option></select></label>}
+                            {COMPUTED_FIELD_TYPES.has(newFieldType) && <p className="airtable-computed-note">يُحسب هذا الحقل تلقائيًا ولا يمكن تعديل قيمه يدويًا.</p>}
+                            {newFieldType === 'barcode' && <p className="airtable-computed-note">يحفظ القيمة المكتوبة أو الممسوحة فقط؛ لا ينشئ صورة باركود.</p>}
+                            {newFieldType === 'user' && <label className="airtable-field-checkbox"><input type="checkbox" checked={Boolean(newFieldOptions.multiple)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, multiple: event.target.checked }))} /> تعيين عدة مستخدمين</label>}
+                            {newFieldType === 'button' && <>
+                              <label>نص الزر<input value={String(newFieldOptions.label ?? 'فتح')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, label: event.target.value }))} /></label>
+                              <label>الإجراء<select value={String(newFieldOptions.action ?? 'expand')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, action: event.target.value }))}><option value="expand">فتح السجل</option><option value="url">فتح رابط</option><option value="automation">تشغيل أتمتة</option></select></label>
+                              {newFieldOptions.action === 'url' && <label>الرابط<input value={String(newFieldOptions.url ?? '')} dir="ltr" onChange={(event) => setNewFieldOptions((options) => ({ ...options, url: event.target.value }))} /></label>}
+                            </>}
+                            {['linked_record', 'lookup', 'count', 'rollup'].includes(newFieldType) && <>
+                              <label>الجدول المرتبط<select value={String(newFieldOptions.linkedTableId ?? activeTableId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedTableId: event.target.value }))}>{snapshot?.tables.filter((table) => table.base_id === baseId && table.deleted_at == null).map((table) => <option key={String(table.id)} value={String(table.id)}>{String(table.name)}</option>)}</select></label>
+                              {newFieldType === 'linked_record' && <>
+                                <label>عدد السجلات<select value={String(newFieldOptions.cardinality ?? 'many')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, cardinality: event.target.value }))}><option value="one">سجل واحد</option><option value="many">عدة سجلات</option></select></label>
+                                <label className="airtable-field-checkbox"><input type="checkbox" checked={Boolean(newFieldOptions.mirror)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, mirror: event.target.checked }))} /> إنشاء حقل ربط عكسي</label>
+                              </>}
+                              {['lookup', 'count', 'rollup'].includes(newFieldType) && <label>حقل الربط<select value={String(newFieldOptions.linkedFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedFieldId: event.target.value }))}>{fields.filter((field) => field.type === 'linked_record').map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
+                              {newFieldType === 'lookup' && <label>الحقل المطلوب<select value={String(newFieldOptions.lookupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, lookupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
+                              {newFieldType === 'rollup' && <>
+                                <label>الحقل المطلوب<select value={String(newFieldOptions.rollupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, rollupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>
+                                <label>الحساب<select value={String(newFieldOptions.operation ?? 'SUM')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, operation: event.target.value }))}>{['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'ARRAYJOIN'].map((operation) => <option key={operation}>{operation}</option>)}</select></label>
+                              </>}
+                            </>}
+                            <button type="button" className="airtable-field-advanced-toggle" aria-expanded={fieldAdvancedOpen} onClick={() => setFieldAdvancedOpen((open) => !open)}>
+                              <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+                              وصف وقيمة افتراضية
+                            </button>
+                            {fieldAdvancedOpen && <div className="airtable-field-advanced">
+                              <label>الوصف<input value={newFieldDescription} onChange={(event) => setNewFieldDescription(event.target.value)} placeholder="وصف اختياري" /></label>
+                              {!COMPUTED_FIELD_TYPES.has(newFieldType) && <label>القيمة الافتراضية
+                                {newFieldType === 'checkbox' ? <select value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)}><option value="">بدون قيمة افتراضية</option><option value="true">محدد</option><option value="false">غير محدد</option></select>
+                                  : <input type={['number', 'currency', 'percent'].includes(newFieldType) ? 'number' : newFieldType === 'date_time' ? 'date' : 'text'} dir={['phone', 'email', 'url', 'number', 'currency', 'percent', 'date_time'].includes(newFieldType) ? 'ltr' : undefined} value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)} />}</label>}
+                            </div>}
+                            {fieldError && <p className="airtable-form-error" role="alert">{fieldError}</p>}
+                          </div>
+                          <footer className="airtable-field-editor-footer">
+                            <Button variant="secondary" type="button" onClick={() => { setFieldModal(false); setEditingFieldId(null) }}>إلغاء</Button>
+                            <Button variant="primary" type="button" className="airtable-primary" onClick={addField} disabled={!newFieldName.trim() || (newFieldType === 'formula' && !newFormula.trim())}>{editingFieldId ? 'حفظ الحقل' : 'إنشاء'}</Button>
+                          </footer>
+                        </>
+                      )}
+                    </div>
+                  </Popover>
                 </div>
                 {groupedRows.map((item) => item.kind === 'group'
                   ? <div className="airtable-group-heading" key={item.key} style={{ gridColumn: '1 / -1', paddingInlineStart: `${item.depth * 18}px` }}>
@@ -2190,29 +2351,36 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                             <div className="airtable-cell-editor">{fieldRegistry[field.type].editor(row[field.id], (value) => updateRow(row.id, field.id, value), registryOptions(field, `${field.name} ${rowIndex + 1}`))}</div>
                           ) : field.type === 'single_select' ? (
                             <select className="airtable-inline-select" style={{ color: String(field.options?.color ?? ''), backgroundColor: field.options?.color ? `color-mix(in srgb, ${String(field.options.color)} 16%, transparent)` : undefined }} aria-label={`${field.name} ${rowIndex + 1}`} value={String(row[field.id] ?? '')} onChange={(event) => updateRow(row.id, field.id, event.target.value)}>
-                              {String(field.options?.choices ?? 'جديد,مؤهل,محجوز,مكتمل,قيد التنفيذ,تم التسليم,ملغي,مؤكد').split(',').map((option) => option.trim()).filter(Boolean).map((option) => <option key={option}>{option}</option>)}
+                              <option value="">اختر قيمة</option>
+                              {String(field.options?.choices ?? '').split(',').map((option) => option.trim()).filter(Boolean).map((option) => <option key={option}>{option}</option>)}
                             </select>
                           ) : field.type === 'multi_select' ? (
                             <select className="airtable-inline-select" aria-label={`${field.name} ${rowIndex + 1}`} multiple value={Array.isArray(row[field.id]) ? (row[field.id] as unknown[]).map(String) : []} onChange={(event) => updateRow(row.id, field.id, Array.from(event.target.selectedOptions, (option) => option.value))}>
                               {String(field.options?.choices ?? '').split(',').map((option) => option.trim()).filter(Boolean).map((option) => <option key={option}>{option}</option>)}
                             </select>
                           ) : field.type === 'user' ? (
-                            <select className="airtable-inline-select" aria-label={`${field.name} ${rowIndex + 1}`} multiple={field.options?.multiple === true} value={field.options?.multiple === true ? (Array.isArray(row[field.id]) ? (row[field.id] as unknown[]).map(String) : []) : String(row[field.id] ?? '')} onChange={(event) => updateRow(row.id, field.id, field.options?.multiple === true ? Array.from(event.target.selectedOptions, (option) => option.value) : event.target.value)}>
-                              <option value="">تعيين مستخدم</option><option>أنت</option><option>فريق المبيعات</option><option>مدير الحساب</option>
-                            </select>
+                            <span className="airtable-empty-value" aria-label={`${field.name}: لا يوجد مستخدمون متاحون`}>لا يوجد مستخدمون متاحون</span>
                           ) : field.type === 'linked_record' ? (
                             renderCell(row, field)
                           ) : renderCell(row, field)}
                         </div>
                       ))}
                       <div className="airtable-row-actions">
-                        <button type="button" className="airtable-row-options" aria-label={`خيارات الصف ${rowIndex + 1}`} onClick={() => setRowMenu((current) => current === row.id ? null : row.id)}><MoreHorizontal size={15} /></button>
-                        {rowMenu === row.id && <div className="airtable-toolbar-popover field-menu">
-                          <button type="button" onClick={() => { const copy = { ...row, id: crypto.randomUUID() }; commit((current) => [...current, copy]); setRowMenu(null) }}>تكرار السجل</button>
-                          <button type="button" onClick={() => { const index = rows.findIndex((item) => item.id === row.id); commit((current) => [...current.slice(0, index), { id: crypto.randomUUID() }, ...current.slice(index)]); setRowMenu(null) }}>إدراج سجل قبله</button>
-                          <button type="button" onClick={() => { const index = rows.findIndex((item) => item.id === row.id); commit((current) => [...current.slice(0, index + 1), { id: crypto.randomUUID() }, ...current.slice(index + 1)]); setRowMenu(null) }}>إدراج سجل بعده</button>
-                          <button type="button" onClick={() => { commit((current) => current.filter((item) => item.id !== row.id)); setRowMenu(null) }}>حذف السجل</button>
-                        </div>}
+                        <Menu
+                          trigger={<IconButton icon={MoreHorizontal} label={`خيارات الصف ${rowIndex + 1}`} />}
+                          items={[
+                            { label: 'تكرار السجل', onSelect: () => commit((current) => [...current, { ...row, id: crypto.randomUUID() }]) },
+                            { label: 'إدراج سجل قبله', onSelect: () => {
+                              const index = rows.findIndex((item) => item.id === row.id)
+                              commit((current) => [...current.slice(0, index), { id: crypto.randomUUID() }, ...current.slice(index)])
+                            } },
+                            { label: 'إدراج سجل بعده', onSelect: () => {
+                              const index = rows.findIndex((item) => item.id === row.id)
+                              commit((current) => [...current.slice(0, index + 1), { id: crypto.randomUUID() }, ...current.slice(index + 1)])
+                            } },
+                            { label: 'حذف السجل', onSelect: () => commit((current) => current.filter((item) => item.id !== row.id)) },
+                          ]}
+                        />
                       </div>
                     </div>
                   })())}
@@ -2237,7 +2405,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
 
           {viewType === 'kanban' && missingViewFields.length === 0 && (
             <div className="airtable-kanban">
-              {kanbanStatuses.map((status) => {
+              {!visibleRows.length
+                ? <EmptyState title="لا توجد سجلات في اللوحة" description="أضف سجلاً إلى الجدول لبدء استخدام عرض كانبان." icon={Columns3} />
+                : !kanbanStatuses.length
+                  ? <EmptyState title="لا توجد خيارات للأعمدة" description="أضف خيارات إلى حقل الاختيار لإعداد أعمدة اللوحة." icon={Columns3} />
+                  : kanbanStatuses.map((status) => {
                 const statusRows = visibleRows.filter((row) => String(row[kanbanStatusField] ?? '') === status)
                 const total = statusRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
                 return <section key={status} onDragOver={(event) => event.preventDefault()} onDrop={() => {
@@ -2257,6 +2429,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
           )}
           {viewType === 'calendar' && missingViewFields.length === 0 && (
             <div className="airtable-calendar">
+              {!visibleRows.length ? <EmptyState title="لا توجد سجلات في التقويم" description="أضف سجلاً بتاريخ لعرضه هنا." icon={CalendarDays} /> : <>
               <header>
                 <button type="button" aria-label="الفترة السابقة" onClick={() => setCalendarMonthOffset((offset) => offset + (calendarMode === 'week' ? 0 : -1))}><ChevronRight size={14} /></button>
                 <strong>{new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric' }).format(calendarMonth)}</strong>
@@ -2276,30 +2449,41 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   </div>
                 })}
               </div>
+              </>}
             </div>
           )}
-          {viewType === 'gallery' && missingViewFields.length === 0 && <div className="airtable-gallery">{visibleRows.map((row) => (
+          {viewType === 'gallery' && missingViewFields.length === 0 && <div className="airtable-gallery">{!visibleRows.length
+            ? <EmptyState title="لا توجد سجلات في المعرض" description="أضف سجلاً لعرضه كبطاقة." icon={Image} />
+            : visibleRows.map((row) => (
             (() => {
               const coverField = fields.find((field) => field.type === 'attachment')
               const cover = coverField ? String(row[coverField.id] ?? '') : ''
               return <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>
-                {cover ? <img className="airtable-gallery-cover" src={safeWebUrl(cover) ?? undefined} alt="" /> : <div className="airtable-gallery-cover" />}
+                {cover && safeWebUrl(cover)
+                  ? <img className="airtable-gallery-cover" src={safeWebUrl(cover) ?? undefined} alt="" />
+                  : <div className="airtable-gallery-cover"><Image size={16} strokeWidth={1.75} aria-hidden="true" /></div>}
                 <strong>{String(row.name ?? 'سجل')}</strong>
                 {visibleFields.filter((field) => !['attachment'].includes(field.type)).slice(0, 3).map((field) =>
                   <span key={field.id}>{String(row[field.id] ?? '')}</span>)}
               </button>
             })()
           ))}</div>}
-          {viewType === 'timeline' && missingViewFields.length === 0 && <div className="airtable-timeline">{visibleRows.map((row) => <div key={row.id}><span>{String(row.date)}</span><button type="button" onClick={() => setExpandedRow(row)}>{String(row.name)}<i /></button></div>)}</div>}
+          {viewType === 'timeline' && missingViewFields.length === 0 && <div className="airtable-timeline">{visibleRows.length
+            ? visibleRows.map((row) => <div key={row.id}><span>{String(row.date)}</span><button type="button" onClick={() => setExpandedRow(row)}>{String(row.name)}<i /></button></div>)
+            : <EmptyState title="لا توجد سجلات في الخط الزمني" description="أضف سجلاً وحدد تاريخاً لعرضه هنا." icon={ArrowLeftRight} />}</div>}
           {viewType === 'gantt' && missingViewFields.length === 0 && <div className="airtable-gantt">
+            {!visibleRows.length ? <EmptyState title="لا توجد سجلات في مخطط جانت" description="أضف سجلاً إلى الجدول لبدء التخطيط." icon={BarChart3} /> : <>
             <header><strong>السجل</strong><span>الجدول الزمني للمراحل</span></header>
             {visibleRows.map((row, index) => <button type="button" key={row.id} onClick={() => setExpandedRow(row)}>
               <span>{String(row.name ?? `سجل ${index + 1}`)}</span><i style={{ insetInlineStart: `${index * 8}%`, width: `${Math.max(12, 42 - index * 3)}%` }} /><small>{String(row.date ?? '')}</small>
             </button>)}
+            </>}
           </div>}
           {viewType === 'list' && missingViewFields.length === 0 && <div className="airtable-hierarchy-list">
             <header><strong>القائمة الهرمية</strong><button type="button" onClick={() => void addRow()}><Plus size={14} /> إضافة سجل رئيسي</button></header>
-            {(visibleRows.filter((row) => parentIds(row).length === 0).length
+            {!visibleRows.length
+              ? <EmptyState title="لا توجد سجلات في القائمة" description="أضف سجلاً رئيسياً للبدء." icon={List} />
+              : (visibleRows.filter((row) => parentIds(row).length === 0).length
               ? visibleRows.filter((row) => parentIds(row).length === 0)
               : visibleRows).map((row) => renderHierarchyRow(row, 0, new Set()))}
           </div>}
@@ -2371,80 +2555,15 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         </aside>
       )}
 
-      {fieldModal && (
-        <div className="airtable-field-popover-backdrop" role="presentation" onMouseDown={() => { setFieldModal(false); setEditingFieldId(null) }}>
-          <div ref={fieldPopoverRef} className="airtable-field-popover" style={{ top: fieldPopoverPosition.top, left: fieldPopoverPosition.left, maxHeight: fieldPopoverPosition.maxHeight }} role="dialog" aria-modal="false" aria-label={editingFieldId ? 'تعديل حقل' : 'إضافة حقل'} onMouseDown={(event) => event.stopPropagation()}>
-          <header><strong>{editingFieldId ? 'تعديل الحقل' : 'حقل جديد'}</strong><button type="button" aria-label="إغلاق" onClick={() => { setFieldModal(false); setEditingFieldId(null) }}><X size={15} /></button></header>
-            <div className="airtable-field-type-picker">
-              <label className="airtable-field-search">ابحث عن نوع الحقل<input value={fieldSearch} onChange={(event) => setFieldSearch(event.target.value)} placeholder="مثال: نص، تاريخ، رقم" /></label>
-              <div className="airtable-field-types" aria-label="أنواع الحقول">{searchedFieldTypes.map(({ id, label, icon: Icon, computed }) => (
-                <button type="button" key={id} disabled={(fields.length === 0 || editingFieldId === primaryFieldId) && !PRIMARY_FIELD_TYPES.has(id)} className={newFieldType === id ? 'active' : undefined} title={computed ? 'قيمة محسوبة تلقائيًا، للقراءة فقط' : undefined} onClick={() => { setNewFieldType(id); setNewFieldOptions({}); setNewFieldDefaultValue('') }}><Icon size={15} aria-hidden="true" />{label}</button>
-              ))}</div>
-            </div>
-            {conversionPreview && <p className={conversionPreview.lossy ? 'airtable-form-error' : 'airtable-computed-note'} role="status">
-              معاينة التحويل: {conversionPreview.total} قيمة · {conversionPreview.lossy ? `قد تفقد ${conversionPreview.lossy} قيمة بيانات` : 'لا يُتوقع فقد بيانات'}
-            </p>}
-            <label>اسم الحقل<input value={newFieldName} onChange={(event) => setNewFieldName(event.target.value)} placeholder="مثال: رقم الطلب" /></label>
-            <label>الوصف<input value={newFieldDescription} onChange={(event) => setNewFieldDescription(event.target.value)} placeholder="وصف اختياري للحقل" /></label>
-            {!COMPUTED_FIELD_TYPES.has(newFieldType) && <label>القيمة الافتراضية
-              {newFieldType === 'checkbox' ? <select value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)}><option value="">بدون قيمة افتراضية</option><option value="true">محدد</option><option value="false">غير محدد</option></select>
-                : newFieldType === 'single_select' ? <select value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)}><option value="">بدون قيمة افتراضية</option>{String(newFieldOptions.choices ?? '').split(',').map((choice) => choice.trim()).filter(Boolean).map((choice) => <option key={choice}>{choice}</option>)}</select>
-                  : <input type={['number', 'currency', 'percent'].includes(newFieldType) ? 'number' : newFieldType === 'date_time' ? 'date' : 'text'} dir={['phone', 'email', 'url', 'number', 'currency', 'percent', 'date_time'].includes(newFieldType) ? 'ltr' : undefined} value={newFieldDefaultValue} onChange={(event) => setNewFieldDefaultValue(event.target.value)} placeholder={newFieldType === 'multi_select' ? 'قيم مفصولة بفاصلة' : undefined} />}</label>}
-            {COMPUTED_FIELD_TYPES.has(newFieldType) && <p className="airtable-computed-note">يُحسب هذا الحقل تلقائيًا ولا يمكن تعديل قيمه يدويًا.</p>}
-            {newFieldType === 'formula' && <label>المعادلة
-              <input list="airtable-formula-suggestions" value={newFormula} onChange={(event) => setNewFormula(event.target.value)} placeholder="مثال: SUM({المبلغ}, 1)" dir="ltr" />
-              <datalist id="airtable-formula-suggestions">
-                {fields.map((field) => <option key={field.id} value={`{${field.name}}`} />)}
-                {Object.values(FORMULA_SIGNATURES).map((signature) => <option key={signature} value={signature} />)}
-              </datalist>
-            </label>}
-            {newFieldType === 'currency' && <label>العملة<select value={String(newFieldOptions.currency ?? 'SAR')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, currency: event.target.value }))}>{['SAR', 'AED', 'KWD', 'EGP', 'USD', 'EUR'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>}
-            {newFieldType === 'number' && <label>الدقة العشرية<select value={String(newFieldOptions.precision ?? 2)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, precision: Number(event.target.value) }))}>{[0, 1, 2, 3, 4, 5, 6].map((precision) => <option key={precision} value={precision}>{precision}</option>)}</select></label>}
-            {newFieldType === 'percent' && <label>طريقة العرض<select value={String(newFieldOptions.display ?? 'bar')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, display: event.target.value }))}><option value="bar">شريط ونسبة</option><option value="number">رقم ونسبة</option></select></label>}
-            {newFieldType === 'long_text' && <>
-              <label><input type="checkbox" checked={Boolean(newFieldOptions.richText)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, richText: event.target.checked }))} /> تفعيل تنسيق النص</label>
-              <label><input type="checkbox" checked={Boolean(newFieldOptions.aiReady)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, aiReady: event.target.checked }))} /> السماح باستخدام الحقل مع المساعد</label>
-            </>}
-            {newFieldType === 'duration' && <label>تنسيق المدة<select value={String(newFieldOptions.durationFormat ?? 'h:mm')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, durationFormat: event.target.value }))}><option>h:mm</option><option>h:mm:ss</option><option>h:mm:ss.s</option></select></label>}
-            {newFieldType === 'date_time' && <label><input type="checkbox" checked={Boolean(newFieldOptions.includeTime)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, includeTime: event.target.checked }))} /> تضمين الوقت</label>}
-            {(newFieldType === 'single_select' || newFieldType === 'multi_select') && <>
-              <label>الخيارات (افصل بينها بفاصلة)<input value={String(newFieldOptions.choices ?? (newFieldType === 'single_select' ? 'جديد, مؤهل, محجوز, مكتمل' : ''))} onChange={(event) => setNewFieldOptions((options) => ({ ...options, choices: event.target.value }))} /></label>
-              <label>لون الشارات<input type="color" value={String(newFieldOptions.color ?? '#4884ff')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, color: event.target.value }))} /></label>
-            </>}
-            {newFieldType === 'rating' && <>
-              <label>أقصى تقييم<select value={String(newFieldOptions.maxRating ?? 5)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, maxRating: Number(event.target.value) }))}><option value="5">1–5</option><option value="10">1–10</option></select></label>
-              <label>الرمز<select value={String(newFieldOptions.ratingIcon ?? 'star')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, ratingIcon: event.target.value }))}><option value="star">نجوم</option><option value="heart">قلوب</option><option value="flag">أعلام</option></select></label>
-            </>}
-            {newFieldType === 'attachment' && <label>مصدر المرفق<select value={String(newFieldOptions.source ?? 'url')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, source: event.target.value }))}><option value="url">رابط ملف</option><option value="upload">رفع ملف من الجهاز</option></select></label>}
-            {newFieldType === 'barcode' && <p className="airtable-computed-note">يحفظ القيمة المكتوبة أو الممسوحة فقط؛ لا ينشئ صورة باركود.</p>}
-            {newFieldType === 'user' && <label><input type="checkbox" checked={Boolean(newFieldOptions.multiple)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, multiple: event.target.checked }))} /> تعيين عدة مستخدمين</label>}
-            {newFieldType === 'button' && <>
-              <label>نص الزر<input value={String(newFieldOptions.label ?? 'فتح')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, label: event.target.value }))} /></label>
-              <label>الإجراء<select value={String(newFieldOptions.action ?? 'expand')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, action: event.target.value }))}><option value="expand">فتح السجل</option><option value="url">فتح رابط</option><option value="automation">تشغيل أتمتة</option></select></label>
-              {newFieldOptions.action === 'url' && <label>الرابط<input value={String(newFieldOptions.url ?? '')} dir="ltr" onChange={(event) => setNewFieldOptions((options) => ({ ...options, url: event.target.value }))} /></label>}
-            </>}
-            {['linked_record', 'lookup', 'count', 'rollup'].includes(newFieldType) && <>
-              <label>الجدول المرتبط<select value={String(newFieldOptions.linkedTableId ?? activeTableId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedTableId: event.target.value }))}>{snapshot?.tables.filter((table) => table.base_id === baseId && table.deleted_at == null).map((table) => <option key={String(table.id)} value={String(table.id)}>{String(table.name)}</option>)}</select></label>
-              {newFieldType === 'linked_record' && <>
-                <label>عدد السجلات<select value={String(newFieldOptions.cardinality ?? 'many')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, cardinality: event.target.value }))}><option value="one">سجل واحد</option><option value="many">عدة سجلات</option></select></label>
-                <label><input type="checkbox" checked={Boolean(newFieldOptions.mirror)} onChange={(event) => setNewFieldOptions((options) => ({ ...options, mirror: event.target.checked }))} /> إنشاء حقل ربط عكسي</label>
-              </>}
-              {['lookup', 'count', 'rollup'].includes(newFieldType) && <label>حقل الربط<select value={String(newFieldOptions.linkedFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, linkedFieldId: event.target.value }))}>{fields.filter((field) => field.type === 'linked_record').map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
-              {newFieldType === 'lookup' && <label>الحقل المطلوب<select value={String(newFieldOptions.lookupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, lookupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>}
-              {newFieldType === 'rollup' && <>
-                <label>الحقل المطلوب<select value={String(newFieldOptions.rollupFieldId ?? '')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, rollupFieldId: event.target.value }))}>{fields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}</select></label>
-                <label>الحساب<select value={String(newFieldOptions.operation ?? 'SUM')} onChange={(event) => setNewFieldOptions((options) => ({ ...options, operation: event.target.value }))}>{['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'ARRAYJOIN'].map((operation) => <option key={operation}>{operation}</option>)}</select></label>
-              </>}
-            </>}
-            {fieldError && <p className="airtable-form-error" role="alert">{fieldError}</p>}
-            <footer><button type="button" onClick={() => { setFieldModal(false); setEditingFieldId(null) }}>إلغاء</button><button type="button" className="airtable-primary" onClick={addField} disabled={!newFieldName.trim() || (newFieldType === 'formula' && !newFormula.trim())}>{editingFieldId ? 'حفظ الحقل' : 'إنشاء'}</button></footer>
-          </div>
-        </div>
-      )}
-
-      {expandedRow && (
-        <div className="airtable-modal-backdrop" role="presentation" onMouseDown={() => setExpandedRow(null)}>
-          <div className="airtable-record-modal" role="dialog" aria-modal="true" aria-label="تفاصيل السجل" onMouseDown={(event) => event.stopPropagation()}>
+      <Dialog
+        open={Boolean(expandedRow)}
+        onOpenChange={(open) => { if (!open) setExpandedRow(null) }}
+        title="تفاصيل السجل"
+        className="airtable-record-dialog"
+        showCloseButton={false}
+      >
+        {expandedRow && (
+          <div className="airtable-record-modal">
             <header><strong>{String(expandedRow.name || 'سجل جديد')}</strong><button type="button" aria-label="إغلاق" onClick={() => setExpandedRow(null)}><X size={15} /></button></header>
             <div className="airtable-record-layout">
               <div className="airtable-record-fields">{fields.map((field) => {
@@ -2456,7 +2575,9 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   {field.type === 'linked_record' ? renderCell(expandedRow, field)
                     : COMPUTED_FIELD_TYPES.has(field.type) ? <output dir={['number', 'currency', 'percent', 'duration', 'date_time', 'created_time', 'last_modified_time'].includes(field.type) ? 'ltr' : undefined}>{String(expandedRow[field.id] ?? (field.type === 'created_time' ? expandedRow.createdAt : field.type === 'last_modified_time' ? expandedRow.updatedAt : 'يُحسب تلقائياً'))}</output>
                     : field.type === 'checkbox' ? <input type="checkbox" checked={Boolean(expandedRow[field.id])} onChange={(event) => commitRecordValue(event.target.checked)} />
-                      : field.type === 'single_select' ? <select value={String(expandedRow[field.id] ?? '')} onChange={(event) => commitRecordValue(event.target.value)}>{String(field.options?.choices ?? 'جديد,مؤهل,محجوز,مكتمل').split(',').map((item) => item.trim()).filter(Boolean).map((item) => <option key={item}>{item}</option>)}</select>
+                      : field.type === 'single_select' ? <select value={String(expandedRow[field.id] ?? '')} onChange={(event) => commitRecordValue(event.target.value)}>
+                        <option value="">اختر قيمة</option>{String(field.options?.choices ?? '').split(',').map((item) => item.trim()).filter(Boolean).map((item) => <option key={item}>{item}</option>)}</select>
+                        : field.type === 'user' ? <span className="airtable-empty-value">لا يوجد مستخدمون متاحون</span>
                         : field.type === 'long_text' ? <textarea value={String(expandedRow[field.id] ?? '')} onChange={(event) => commitRecordValue(event.target.value)} />
                           : <input type={field.type === 'number' || field.type === 'currency' || field.type === 'percent' ? 'number' : field.type === 'date_time' ? (field.options?.includeTime ? 'datetime-local' : 'date') : field.type === 'email' ? 'email' : field.type === 'url' ? 'url' : 'text'} value={String(expandedRow[field.id] ?? '')} dir={['phone', 'email', 'url', 'number', 'currency', 'percent', 'date_time', 'duration'].includes(field.type) ? 'ltr' : undefined} onChange={(event) => commitRecordValue(['number', 'percent'].includes(field.type) ? Number(event.target.value) : event.target.value)} />}
                 </label>
@@ -2486,8 +2607,8 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
               </aside>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Dialog>
     </section>
   )
 }

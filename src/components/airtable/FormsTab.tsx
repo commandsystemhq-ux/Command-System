@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { COMPUTED_FIELD_TYPES, isAirtableFieldType } from '../../lib/airtable/fieldTypes'
 import { executeAirtableOperation, type AirtableSnapshot, type AirtableStoreContext } from '../../lib/airtable/store'
+import { EmptyState } from '../ui'
 
 type FormField = { id: string; name: string; type: string; defaultValue?: unknown }
 
@@ -225,7 +226,7 @@ export function FormsTab({ tables, baseId = 'base-default', snapshot, storeConte
                 }}
                 aria-label={field}
               /></label>)}
-              {tables.length === 0 && <p className="airtable-empty-state">أنشئ جدولاً من تبويب البيانات أولاً.</p>}
+              {tables.length === 0 && <EmptyState title="لا يوجد جدول للنموذج" description="أنشئ جدولاً من تبويب البيانات أولاً." />}
               <button type="button" className="airtable-primary" onClick={() => void submit()} disabled={!tables.length}>إرسال</button>
             </>
           )}

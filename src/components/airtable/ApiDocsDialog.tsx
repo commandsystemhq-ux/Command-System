@@ -3,6 +3,7 @@ import { Clipboard, Code2, ExternalLink, Plus, RefreshCw, ShieldCheck, X } from 
 import { z } from 'zod'
 import { callP2Api } from '../../lib/p2/live'
 import { executeAirtableOperation, type AirtableSnapshot, type AirtableStoreContext } from '../../lib/airtable/store'
+import { Dialog } from '../ui'
 
 const tokenSchema = z.object({
   id: z.string().uuid(),
@@ -234,8 +235,14 @@ export function ApiDocsDialog({ baseId, snapshot, storeContext, onClose }: Props
 });
 const page = await response.json();`
 
-  return <div className="airtable-modal-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="airtable-api-docs" role="dialog" aria-modal="true" aria-label="API والمطوّرون" onMouseDown={(event) => event.stopPropagation()}>
+  return <Dialog
+    open
+    onOpenChange={(open) => { if (!open) onClose() }}
+    title="API والمطوّرون"
+    className="airtable-api-docs-dialog"
+    showCloseButton={false}
+  >
+    <section className="airtable-api-docs">
       <header><div><Code2 size={18} /><div><h2>API والمطوّرون</h2><p>وثائق ديناميكية ورموز شخصية وخطافات ويب.</p></div></div>
         <button type="button" aria-label="إغلاق" onClick={onClose}><X size={16} /></button></header>
       <div className="airtable-api-docs-body">
@@ -305,5 +312,5 @@ const page = await response.json();`
       </div>
       {error && <p className="airtable-storage-error" role="alert">{error}</p>}
     </section>
-  </div>
+  </Dialog>
 }

@@ -32,6 +32,14 @@
 }
 
 :root[data-ui-theme='light'] {
+  --ui-color-bg: #f5f7fb;
+  --ui-color-surface: #ffffff;
+  --ui-color-raised: #edf1f7;
+  --ui-color-border: #d8e0eb;
+  --ui-color-text: #17233a;
+  --ui-color-muted: #64748b;
+  --ui-color-accent: #007f9f;
+  --ui-color-on-accent: #070b16;
   color-scheme: light;
   scrollbar-color: #d8e0eb transparent;
 }

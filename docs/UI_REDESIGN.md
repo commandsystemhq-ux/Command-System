@@ -32,7 +32,7 @@
 
 - **Step 1:** Complete and visually approved.
 - **Step 2:** Complete, including the primary `"الاسم"` field and workspace polish. Typecheck, lint, tests, build, and interactive Chromium QA passed.
-- **Step 3:** Not started. Await visual approval of Step 2 before proceeding.
+- **Step 3:** Complete. The anchored 320px field picker/configuration flow, shared menus/dialogs, and clean empty states are implemented across the remaining workspace screens. Chromium QA covered field creation and reload, column menu, record details, assistant, share, API docs, interfaces, and dark/light layouts at 1366×768 and 1920×1080.
 
 ### STEP 1
 

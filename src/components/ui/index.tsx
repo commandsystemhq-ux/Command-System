@@ -156,16 +156,42 @@ export function Popover({
   trigger,
   children,
   className = '',
+  ariaLabel,
+  open,
+  onOpenChange,
+  side = 'bottom',
+  align = 'start',
+  sideOffset = 4,
+  collisionPadding = 8,
+  collisionBoundary,
 }: {
   trigger: ReactNode
   children: ReactNode
   className?: string
+  ariaLabel?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
+  sideOffset?: number
+  collisionPadding?: number
+  collisionBoundary?: Element | Element[]
 }) {
   return (
-    <PopoverPrimitive.Root>
+    <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content className={`ui-popover-content${className ? ` ${className}` : ''}`} sideOffset={4} dir="rtl">
+        <PopoverPrimitive.Content
+          className={`ui-popover-content${className ? ` ${className}` : ''}`}
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
+          collisionBoundary={collisionBoundary}
+          avoidCollisions
+          dir="rtl"
+          aria-label={ariaLabel}
+        >
           {children}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
@@ -212,24 +238,32 @@ export function Dialog({
   title,
   description,
   children,
+  open,
+  onOpenChange,
+  className = '',
+  showCloseButton = true,
 }: {
-  trigger: ReactNode
+  trigger?: ReactNode
   title: string
   description?: string
   children?: ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  className?: string
+  showCloseButton?: boolean
 }) {
   return (
-    <DialogPrimitive.Root>
-      <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      {trigger && <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="ui-dialog-overlay" />
-        <DialogPrimitive.Content className="ui-dialog-content" dir="rtl">
+        <DialogPrimitive.Content className={`ui-dialog-content${className ? ` ${className}` : ''}`} dir="rtl">
           <DialogPrimitive.Title asChild><h2>{title}</h2></DialogPrimitive.Title>
           {description && <DialogPrimitive.Description asChild><p>{description}</p></DialogPrimitive.Description>}
           {children}
-          <DialogPrimitive.Close asChild>
+          {showCloseButton && <DialogPrimitive.Close asChild>
             <Button variant="ghost">إغلاق</Button>
-          </DialogPrimitive.Close>
+          </DialogPrimitive.Close>}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
