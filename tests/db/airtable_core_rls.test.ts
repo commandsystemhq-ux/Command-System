@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { createP0Database, setAuthUser } from '../helpers/pglite'
 
 const orgA = '10000000-0000-4000-8000-000000000001'
@@ -20,6 +22,126 @@ async function seedOrganizations(db: Awaited<ReturnType<typeof createP0Database>
 }
 
 describe('Airtable core tenant model', () => {
+  it('backfills the primary name field for existing tables with no fields', async () => {
+    const db = await createP0Database()
+    try {
+      await seedOrganizations(db)
+      const { rows: [workspace] } = await db.query<{ id: string }>(
+        `insert into at_workspaces (organization_id, name) values ($1, 'Workspace') returning id`,
+        [orgA],
+      )
+      const { rows: [base] } = await db.query<{ id: string }>(
+        `insert into at_bases (organization_id, workspace_id, name) values ($1, $2, 'Base') returning id`,
+        [orgA, workspace.id],
+      )
+      const { rows: [table] } = await db.query<{ id: string }>(
+        `insert into at_tables (organization_id, base_id, name) values ($1, $2, 'Legacy table') returning id`,
+        [orgA, base.id],
+      )
+
+      const migration = await readFile(
+        resolve(process.cwd(), 'supabase/migrations/202701010017_airtable_primary_field_backfill.sql'),
+        'utf8',
+      )
+      await db.exec(migration)
+
+      const { rows: fields } = await db.query<{ name: string; field_type: string; is_primary: boolean }>(
+        `select name, field_type, is_primary from at_fields where table_id = $1`,
+        [table.id],
+      )
+      expect(fields).toEqual([{ name: 'الاسم', field_type: 'single_line_text', is_primary: true }])
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('persists note and call activities and returns them in the authorized snapshot', async () => {
+    const db = await createP0Database()
+    try {
+      await seedOrganizations(db)
+      await setAuthUser(db, userA)
+      const { rows: [workspace] } = await db.query<{ id: string }>(
+        `select create_at_workspace($1, 'Workspace') as id`, [orgA],
+      )
+      const { rows: [base] } = await db.query<{ id: string }>(
+        `select create_at_base($1, $2, 'Base') as id`, [orgA, workspace.id],
+      )
+      const { rows: [table] } = await db.query<{ id: string }>(
+        `select create_at_table($1, $2, 'Contacts') as id`, [orgA, base.id],
+      )
+      const { rows: [record] } = await db.query<{ id: string }>(
+        `select create_at_record($1, $2, '{}'::jsonb) as id`, [orgA, table.id],
+      )
+      await db.query(
+        `select create_at_record_activity($1, $2, $3, 'note', 'متابعة مطلوبة')`,
+        [orgA, base.id, record.id],
+      )
+      await db.query(
+        `select create_at_record_activity($1, $2, $3, 'call', 'تم الاتصال')`,
+        [orgA, base.id, record.id],
+      )
+
+      const { rows: [snapshot] } = await db.query<{ result: { comments: Array<Record<string, unknown>> } }>(
+        `select get_at_workspace_snapshot($1) as result`, [orgA],
+      )
+      expect(snapshot.result.comments.map((comment) => comment.activity_type)).toEqual(['call', 'note'])
+      expect(snapshot.result.comments.map((comment) => comment.record_id)).toEqual([record.id, record.id])
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('creates an empty linked CRM template under one audited batch and denies anon execution', async () => {
+    const db = await createP0Database()
+    try {
+      await seedOrganizations(db)
+      await setAuthUser(db, userA)
+      const { rows: [workspace] } = await db.query<{ id: string }>(
+        `select create_at_workspace($1, 'Workspace') as id`, [orgA],
+      )
+      const { rows: [base] } = await db.query<{ id: string }>(
+        `select create_at_base($1, $2, 'Base') as id`, [orgA, workspace.id],
+      )
+      const { rows: [template] } = await db.query<{ result: string }>(
+        `select create_at_crm_template($1, $2) as result`, [orgA, base.id],
+      )
+      const result = JSON.parse(template.result) as {
+        contactsTableId: string; companiesTableId: string; dealsTableId: string; dealsKanbanViewId: string
+      }
+      const { rows: tables } = await db.query<{ name: string }>(
+        `select name from at_tables where base_id = $1 and deleted_at is null order by position`, [base.id],
+      )
+      expect(tables.map((table) => table.name)).toEqual(['جهات الاتصال', 'الشركات', 'الصفقات'])
+      const { rows: contactFields } = await db.query<{ name: string }>(
+        `select name from at_fields where table_id = $1 order by position`, [result.contactsTableId],
+      )
+      expect(contactFields.map((field) => field.name))
+        .toEqual(['الاسم', 'الهاتف', 'الحالة', 'المسؤول', 'ملاحظات'])
+      const { rows: dealFields } = await db.query<{ name: string }>(
+        `select name from at_fields where table_id = $1 order by position`, [result.dealsTableId],
+      )
+      expect(dealFields.map((field) => field.name))
+        .toEqual(['الاسم', 'القيمة', 'المرحلة', 'المسؤول', 'النشاط التالي', 'جهة الاتصال', 'الشركة'])
+      expect((await db.query(`select id from at_records where table_id in ($1, $2, $3)`, [
+        result.contactsTableId, result.companiesTableId, result.dealsTableId,
+      ])).rows).toHaveLength(0)
+      const { rows: batches } = await db.query<{ count: number }>(
+        `select count(distinct batch_id)::int as count from at_operations
+         where base_id = $1 and table_id in ($2, $3, $4)`,
+        [base.id, result.contactsTableId, result.companiesTableId, result.dealsTableId],
+      )
+      expect(batches[0].count).toBe(1)
+      const { rows: grants } = await db.query<{ anon_can_execute: boolean; authenticated_can_execute: boolean }>(
+        `select
+           has_function_privilege('anon', 'create_at_crm_template(uuid,uuid,uuid)', 'EXECUTE') as anon_can_execute,
+           has_function_privilege('authenticated', 'create_at_crm_template(uuid,uuid,uuid)', 'EXECUTE') as authenticated_can_execute`,
+      )
+      expect(grants[0]).toEqual({ anon_can_execute: false, authenticated_can_execute: true })
+    } finally {
+      await db.close()
+    }
+  })
+
   it('isolates all seven tables and denies direct authenticated writes', async () => {
     const db = await createP0Database()
     try {

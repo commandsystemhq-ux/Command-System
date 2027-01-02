@@ -1,6 +1,6 @@
 import type { AirtableFieldDefinition } from './fieldTypes'
 
-export type AirtableViewName = 'kanban' | 'calendar' | 'gallery' | 'timeline' | 'gantt' | 'list' | 'map'
+export type AirtableViewName = 'kanban' | 'calendar' | 'gallery' | 'timeline' | 'gantt' | 'list' | 'map' | 'today'
 export type ViewRecord = Record<string, unknown> & { id: string }
 export type ViewSetting = Record<string, unknown>
 
@@ -8,6 +8,67 @@ export type MissingViewField = {
   key: string
   label: string
   type: AirtableFieldDefinition['type']
+}
+
+export function businessDateKey(value: Date | string, timeZone: string): string | null {
+  if (typeof value === 'string') {
+    const dateOnly = value.match(/^(\d{4}-\d{2}-\d{2})$/)
+    if (dateOnly) return dateOnly[1]
+  }
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]))
+  return `${values.year}-${values.month}-${values.day}`
+}
+
+export type TodaySummaryRecord = { created_at?: unknown; cells?: unknown }
+
+export function buildTodaySummary<T extends TodaySummaryRecord>(input: {
+  contacts: readonly T[]
+  deals: readonly T[]
+  today: string
+  timeZone: string
+  stageFieldId?: string
+  dueDateFieldId?: string
+  stages: readonly string[]
+  closedStages: readonly string[]
+}): {
+  newContacts: T[]
+  overdueDeals: T[]
+  dealsByStage: Array<{ name: string; count: number }>
+  unassignedDeals: number
+} {
+  const readCell = (record: T, fieldId: string | undefined): unknown => {
+    if (!fieldId || typeof record.cells !== 'object' || record.cells === null || Array.isArray(record.cells)) return undefined
+    return (record.cells as Record<string, unknown>)[fieldId]
+  }
+  const stageFor = (record: T): string => {
+    const value = readCell(record, input.stageFieldId)
+    return typeof value === 'string' ? value : ''
+  }
+  return {
+    newContacts: input.contacts.filter((record) =>
+      typeof record.created_at === 'string'
+      && businessDateKey(record.created_at, input.timeZone) === input.today,
+    ),
+    overdueDeals: input.deals.filter((record) => {
+      const dueValue = readCell(record, input.dueDateFieldId)
+      if (typeof dueValue !== 'string') return false
+      const dueDate = businessDateKey(dueValue, input.timeZone)
+      return dueDate !== null && dueDate < input.today && !input.closedStages.includes(stageFor(record))
+    }),
+    dealsByStage: input.stages.map((name) => ({
+      name,
+      count: input.deals.filter((record) => stageFor(record) === name).length,
+    })),
+    unassignedDeals: input.deals.filter((record) => !input.stages.includes(stageFor(record))).length,
+  }
 }
 
 export function missingRequiredViewFields(

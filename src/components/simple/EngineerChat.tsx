@@ -4,7 +4,6 @@ import {
   describeBlueprintChange,
   DEFAULT_QUIET_HOURS,
   ENGINEER_CAPABILITIES,
-  ENGINEER_SUGGESTIONS,
   timezoneForDialect,
   type InvoiceDraft,
   type PendingQuestion,
@@ -21,7 +20,7 @@ import { validateBlueprintInLab } from '../../lib/sandbox/blueprintLab'
 import { assistantMessage, userMessage, type ChatCardAction, type ChatMessage } from './chatTypes'
 import { ChatComposer, ChatThread } from './ChatThread'
 
-const GREETING = 'أنا مساعدك الشخصي. قولي عايز تعدّل إيه في نظامك وأنا أنفّذه. مثلًا: «ضيف عمود للمدينة».'
+const GREETING = 'أنا مساعدك الشخصي. قولي عايز تعدّل إيه في نظامك وأنا أنفّذه.'
 
 interface BroadcastAction { template: string }
 interface InvoiceAction { draft: InvoiceDraft; number: string }
@@ -238,7 +237,7 @@ export function EngineerChat({ system, onOpenPanel }: {
           const result = system.applyCustomerEdit(intent.command)
           await verifiedCard('نفّذت التعديل', diffLines(before, result.blueprint), result.blueprint)
         } catch {
-          say('معرفتش أنفّذ الطلب ده بالصيغة دي. جرّب تقولها بشكل أبسط، مثلًا: «ضيف عمود للمدينة» أو «غيّر نبرة الرد إلى ودودة».')
+          say('معرفتش أنفّذ الطلب ده. اكتب التغيير المطلوب بوضوح أو افتح المساعد الذكي.')
         }
         return
       }
@@ -322,11 +321,6 @@ export function EngineerChat({ system, onOpenPanel }: {
   return (
     <section className="sw-engineer" aria-label="مهندسك الشخصي">
       <ChatThread messages={messages} busy={busy} onAction={handleAction} />
-      <div className="sw-suggestions">
-        {ENGINEER_SUGGESTIONS.map((suggestion) => (
-          <button type="button" key={suggestion} disabled={busy} onClick={() => void handleSend(suggestion)}>{suggestion}</button>
-        ))}
-      </div>
       <ChatComposer
         value={input}
         onChange={setInput}

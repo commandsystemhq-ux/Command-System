@@ -12,6 +12,7 @@ const snapshotSchema = z.object({
   records: z.array(rowSchema),
   views: z.array(rowSchema),
   operations: z.array(rowSchema).optional(),
+  comments: z.array(rowSchema).default([]),
 })
 
 export type AirtableSnapshot = z.infer<typeof snapshotSchema>
@@ -29,7 +30,8 @@ const BATCHED_OPERATIONS = new Set<AirtableRpcOperation>([
   'create_at_table', 'update_at_table', 'create_at_field', 'update_at_field',
   'create_at_record', 'patch_at_record_cells', 'set_at_record_links', 'delete_at_record', 'restore_at_record',
   'create_at_view', 'update_at_view',
-  'create_at_form', 'create_at_record_comment', 'create_at_snapshot',
+  'create_at_form', 'create_at_snapshot',
+  'create_at_crm_template',
   'create_at_automation', 'update_at_automation',
 ])
 const historyEntrySchema = z.object({
@@ -74,7 +76,7 @@ function publishHistoryState(baseId: string): void {
 }
 
 export function emptyAirtableSnapshot(): AirtableSnapshot {
-  return { workspaces: [], bases: [], tables: [], fields: [], records: [], views: [] }
+  return { workspaces: [], bases: [], tables: [], fields: [], records: [], views: [], comments: [] }
 }
 
 function readOfflineSnapshot(): AirtableSnapshot {
@@ -231,6 +233,91 @@ function applyOfflineOperation(
           default_value: null, is_primary: true, position: fractionalIndexBetween(null, null), created_at: now, updated_at: now,
         })
         return newId
+      }
+      case 'create_at_crm_template': {
+        const baseId = requiredString(args, 'p_base_id')
+        const names = ['جهات الاتصال', 'الشركات', 'الصفقات']
+        if (snapshot.tables.some((table) => table.base_id === baseId && table.deleted_at == null && names.includes(String(table.name)))) {
+          throw new Error('CRM_TEMPLATE_ALREADY_EXISTS')
+        }
+        const tablePosition = () => {
+          const positions = snapshot.tables
+            .filter((table) => table.base_id === baseId && table.deleted_at == null)
+            .map((table) => typeof table.position === 'string' ? table.position : '')
+          return `${positions.sort().at(-1) ?? ''}z`
+        }
+        const createTable = (name: string) => {
+          const tableId = id()
+          snapshot.tables.push({
+            id: tableId, organization_id: organizationId, base_id: baseId, name,
+            description: null, icon: 'table', color: '#00d4ff', position: tablePosition(),
+            is_hidden: false, deleted_at: null, created_at: now, updated_at: now,
+          })
+          const primaryId = id()
+          snapshot.fields.push({
+            id: primaryId, organization_id: organizationId, table_id: tableId,
+            name: 'الاسم', field_type: 'single_line_text', description: null, options: {},
+            default_value: null, is_primary: true, position: 'a0', created_at: now, updated_at: now,
+          })
+          return { tableId, primaryId }
+        }
+        const createField = (
+          tableId: string,
+          name: string,
+          fieldType: string,
+          position: string,
+          options: Record<string, unknown> = {},
+        ) => {
+          const fieldId = id()
+          snapshot.fields.push({
+            id: fieldId, organization_id: organizationId, table_id: tableId, name,
+            field_type: fieldType, description: null, options, default_value: null,
+            is_primary: false, position, created_at: now, updated_at: now,
+          })
+          return fieldId
+        }
+        const contacts = createTable(names[0])
+        const companies = createTable(names[1])
+        const deals = createTable(names[2])
+        for (const [tableId, statusChoices] of [
+          [contacts.tableId, 'جديد, مؤهل, عميل, غير نشط'],
+          [companies.tableId, 'محتملة, نشطة, غير نشطة'],
+        ]) {
+          createField(tableId, 'الهاتف', 'phone', 'b0')
+          createField(tableId, 'الحالة', 'single_select', 'c0', { choices: statusChoices })
+          createField(tableId, 'المسؤول', 'single_line_text', 'd0')
+          createField(tableId, 'ملاحظات', 'long_text', 'e0')
+        }
+        createField(deals.tableId, 'القيمة', 'currency', 'b0', { currency: 'SAR' })
+        const stageFieldId = createField(deals.tableId, 'المرحلة', 'single_select', 'c0', {
+          choices: 'جديدة, مؤهلة, عرض, فائزة, خاسرة',
+        })
+        createField(deals.tableId, 'المسؤول', 'single_line_text', 'd0')
+        createField(deals.tableId, 'النشاط التالي', 'date_time', 'e0', { includeTime: true })
+        const contactLinkFieldId = createField(deals.tableId, 'جهة الاتصال', 'linked_record', 'f0', {
+          linkedTableId: contacts.tableId, cardinality: 'one', allowMany: false,
+        })
+        const companyLinkFieldId = createField(deals.tableId, 'الشركة', 'linked_record', 'g0', {
+          linkedTableId: companies.tableId, cardinality: 'one', allowMany: false,
+        })
+        const dealsViewId = id()
+        snapshot.views.push({
+          id: dealsViewId, organization_id: organizationId, table_id: deals.tableId,
+          name: 'الصفقات حسب المرحلة', view_type: 'kanban',
+          config: { groupFieldId: stageFieldId, cardTitleFieldId: deals.primaryId },
+          position: 'b0', is_personal: false, is_locked: false, created_by: null,
+          created_at: now, updated_at: now,
+        })
+        return JSON.stringify({
+          contactsTableId: contacts.tableId,
+          companiesTableId: companies.tableId,
+          dealsTableId: deals.tableId,
+          dealsKanbanViewId: dealsViewId,
+          dealStageFieldId: stageFieldId,
+          dealNameFieldId: deals.primaryId,
+          contactLinkFieldId,
+          companyLinkFieldId,
+        })
       }
       case 'update_at_table': {
         const row = findRow(snapshot.tables, requiredString(args, 'p_table_id'))
@@ -415,6 +502,28 @@ function applyOfflineOperation(
       case 'create_at_form': {
         return id()
       }
+      case 'create_at_record_comment':
+      case 'create_at_record_activity': {
+        const recordId = requiredString(args, 'p_record_id')
+        const record = findRow(snapshot.records, recordId)
+        if (record.deleted_at != null) throw new Error('RECORD_NOT_FOUND')
+        const activityType = operation === 'create_at_record_comment'
+          ? 'comment'
+          : requiredString(args, 'p_activity_type')
+        const commentId = id()
+        snapshot.comments.push({
+          id: commentId,
+          organization_id: organizationId,
+          base_id: requiredString(args, 'p_base_id'),
+          record_id: recordId,
+          body: requiredString(args, 'p_body'),
+          activity_type: activityType,
+          author_id: null,
+          created_at: now,
+          deleted_at: null,
+        })
+        return commentId
+      }
       case 'submit_at_public_form': {
         const tableId = typeof args.p_table_id === 'string' ? args.p_table_id : ''
         if (!tableId) throw new Error('AIRTABLE_LOCAL_FORM_TARGET_REQUIRED')
@@ -428,7 +537,6 @@ function applyOfflineOperation(
         return recordId
       }
       case 'add_at_base_member':
-      case 'create_at_record_comment':
       case 'create_at_snapshot':
       case 'restore_at_snapshot':
       case 'run_at_automation':
@@ -518,7 +626,30 @@ export async function loadAirtableSnapshot(context: AirtableStoreContext): Promi
     return parsed.data
   }
   if (!context.offline) throw new Error('AIRTABLE_SESSION_REQUIRED')
-  return readOfflineSnapshot()
+  const snapshot = readOfflineSnapshot()
+  const missingPrimaryFields = snapshot.tables.filter((table) =>
+    table.deleted_at == null
+    && !snapshot.fields.some((field) => field.table_id === table.id),
+  )
+  if (missingPrimaryFields.length) {
+    const now = new Date().toISOString()
+    snapshot.fields.push(...missingPrimaryFields.map((table) => ({
+      id: crypto.randomUUID(),
+      organization_id: String(table.organization_id ?? context.organizationId ?? 'offline'),
+      table_id: String(table.id),
+      name: 'الاسم',
+      field_type: 'single_line_text',
+      description: null,
+      options: {},
+      default_value: null,
+      is_primary: true,
+      position: 'a0',
+      created_at: now,
+      updated_at: now,
+    })))
+    writeOfflineSnapshot(snapshot)
+  }
+  return snapshot
 }
 
 export async function loadAirtableInterfaces(

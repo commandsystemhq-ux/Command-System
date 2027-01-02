@@ -21,20 +21,17 @@ export function AutomationsTab({
   storeContext: AirtableStoreContext
 }) {
   const [automations, setAutomations] = useState<Array<{ id: string; name: string; trigger: typeof TRIGGERS[number]; action: typeof ACTIONS[number] }>>([])
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({})
   const [subTab, setSubTab] = useState<'editor' | 'integrations' | 'runs'>('editor')
   const [selected, setSelected] = useState('')
-  const [testing, setTesting] = useState(false)
-  const [testDone, setTestDone] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
-  const [connected, setConnected] = useState<Set<string>>(new Set())
+  const [automationError, setAutomationError] = useState('')
   const addAutomation = async () => {
     const name = newName.trim()
     if (!name) return
+    setAutomationError('')
     const temporaryId = crypto.randomUUID()
     setAutomations((current) => [...current, { id: temporaryId, name, trigger: 'record_created', action: 'update_record' }])
-    setEnabled((current) => ({ ...current, [temporaryId]: false }))
     setSelected(temporaryId)
     setNewName('')
     setCreating(false)
@@ -49,24 +46,11 @@ export function AutomationsTab({
         p_steps: [{ id: 'step1', action: 'update_record', config: {} }],
       }, baseId)
       setAutomations((current) => current.map((item) => item.id === temporaryId ? { ...item, id } : item))
-      setEnabled((current) => ({ ...current, [id]: false }))
       setSelected(id)
     } catch {
-      // The optimistic automation remains usable while offline or during RPC recovery.
-    }
-  }
-  const runTest = async () => {
-    if (!selected) return
-    setTesting(true)
-    setTestDone(false)
-    try {
-      await executeAirtableOperation(storeContext, 'run_at_automation', {
-        p_automation_id: selected,
-        p_payload: { test: true },
-      }, baseId)
-      setTestDone(true)
-    } finally {
-      setTesting(false)
+      setAutomations((current) => current.filter((item) => item.id !== temporaryId))
+      setSelected('')
+      setAutomationError('تعذّر حفظ الأتمتة. تحقّق من الاتصال والصلاحيات ثم أعد المحاولة.')
     }
   }
   return (
@@ -80,13 +64,14 @@ export function AutomationsTab({
         <button type="submit" className="airtable-primary" disabled={!newName.trim()}>إنشاء</button>
         <button type="button" className="airtable-secondary" onClick={() => setCreating(false)}>إلغاء</button>
       </form>}
+      {automationError && <p className="airtable-error" role="alert">{automationError}</p>}
       <div className="airtable-automation-layout">
         <aside className="airtable-panel automation-list">
           <h2>الأتمتة</h2>
           {automations.map((automation) => (
             <button type="button" className={selected === automation.id ? 'airtable-automation-row active' : 'airtable-automation-row'} key={automation.id} onClick={() => setSelected(automation.id)}>
               <span><strong>{automation.name}</strong><small>{automation.trigger}</small></span>
-              <i className={enabled[automation.id] ? 'switch on' : 'switch'} onClick={(event) => { event.stopPropagation(); setEnabled((current) => ({ ...current, [automation.id]: !current[automation.id] })) }} aria-label={enabled[automation.id] ? 'مفعلة' : 'متوقفة'} />
+              <small className="airtable-not-configured">غير مهيأة</small>
             </button>
           ))}
           {!automations.length && <EmptyState title="لا توجد أتمتة بعد" description="أنشئ أتمتة جديدة لتبدأ." icon={Play} />}
@@ -122,16 +107,13 @@ export function AutomationsTab({
                   setAutomations((current) => current.map((item) => item.id === selected ? { ...item, action } : item))
                 }}>{ACTIONS.map((action) => <option key={action}>{action}</option>)}</select>
               </div>
-              <div className="airtable-flow-actions"><button type="button" className="airtable-secondary" onClick={() => void runTest()}>{testing ? 'جارٍ الاختبار…' : <><Play size={14} /> اختبار الأتمتة</>}</button>{testDone && <span>اجتاز الاختبار</span>}</div>
+              <p className="airtable-not-configured" role="status">الإعدادات هنا غير محفوظة، وتشغيل خطوات الأتمتة غير متاح بعد.</p>
+              <div className="airtable-flow-actions"><button type="button" className="airtable-secondary" disabled><Play size={14} aria-hidden="true" /> الاختبار غير متاح</button></div>
             </>
           )}
           {subTab === 'integrations' && <div className="airtable-integration-grid">
             {['WhatsApp Cloud API', 'Instagram', 'Salla / Zid / Shopify', 'TikTok / Snap / Meta', 'Webhooks'].map((name) => (
-              <div className="airtable-integration" key={name}><span><i className={connected.has(name) ? 'status-dot connected' : 'status-dot'} />{name}</span><button type="button" aria-pressed={connected.has(name)} onClick={() => setConnected((current) => {
-                const next = new Set(current)
-                if (next.has(name)) next.delete(name); else next.add(name)
-                return next
-              })}>{connected.has(name) ? 'مرتبط' : 'ربط'}</button></div>
+              <div className="airtable-integration" key={name}><span><i className="status-dot" aria-hidden="true" />{name}</span><small className="airtable-not-configured">غير متصل / غير مهيأ</small></div>
             ))}
           </div>}
           {subTab === 'runs' && <EmptyState title="لا توجد سجلات تشغيل" description="ستظهر نتائج التشغيل هنا عند توفر سجل فعلي." icon={Play} />}

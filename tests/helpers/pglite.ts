@@ -44,6 +44,7 @@ export async function createP0Database(options: { includeSecurityDefinerLockdown
     '202701010014_airtable_p6_p7_p8.sql',
     '202701010015_airtable_p9_p10.sql',
     '202701010016_airtable_primary_field.sql',
+    '202701010017_airtable_primary_field_backfill.sql',
   ]
   for (const migration of migrations) {
     const sql = await readFile(
@@ -67,7 +68,8 @@ export async function createP0Database(options: { includeSecurityDefinerLockdown
       branches, currency_rates, tax_profiles, integration_connections, workflow_graphs,
       webhook_drift_incidents, commerce_documents, payment_links, payment_webhook_events,
       broadcast_campaigns, broadcast_recipients, ab_experiments, ab_assignments,
-      at_workspaces, at_bases, at_tables, at_fields, at_records, at_views, at_operations
+      at_workspaces, at_bases, at_tables, at_fields, at_records, at_views, at_operations,
+      at_record_comments
     to anon, authenticated;
   `)
   return db

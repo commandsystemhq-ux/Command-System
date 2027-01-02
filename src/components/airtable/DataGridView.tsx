@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent as ReactClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import {
   ArrowRight,
   ArrowLeftRight,
@@ -8,7 +9,9 @@ import {
   ChevronDown,
   ChevronRight,
   Columns3,
+  Copy,
   ExternalLink,
+  Fingerprint,
   FileText,
   Flag,
   Hash,
@@ -17,6 +20,10 @@ import {
   EyeOff,
   ListFilter,
   Layers,
+  Link2,
+  ListPlus,
+  Maximize2,
+  MessageSquare,
   ArrowUpDown,
   PaintBucket,
   PanelLeft,
@@ -26,17 +33,18 @@ import {
   Trash2,
   RotateCcw,
   Camera,
-  MoreHorizontal,
   Plus,
   Search,
   Star,
   Table2,
   UserRound,
+  UsersRound,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import type { CommandSystem } from '../../lib/app/useCommandSystem'
 import { extractKnowledge } from '../../lib/brain/knowledgeIngestor'
+import { timezoneForDialect } from '../../lib/app/engineer'
 import { fieldRegistry, type FieldEditorOptions } from '../../lib/airtable/fieldRegistry'
 import { RecordPicker } from './RecordPicker'
 import {
@@ -66,10 +74,13 @@ import {
   type AirtableSnapshot,
   type AirtableStoreContext,
 } from '../../lib/airtable/store'
-import { rebalanceFractionalIndexes } from '../../lib/airtable/fractionalIndex'
+import { fractionalIndexBetween, rebalanceFractionalIndexes } from '../../lib/airtable/fractionalIndex'
+import { crmTemplateResultSchema } from '../../lib/airtable/schemas'
 import { detectFieldType, parseCsvText, serializeCsv } from '../../lib/airtable/csvAndSpreadsheet'
 import {
+  buildTodaySummary,
   calendarDays as getCalendarDays,
+  businessDateKey,
   missingRequiredViewFields,
   parseLocationCoordinates,
 } from '../../lib/airtable/viewHelpers'
@@ -78,7 +89,7 @@ import { Button, Dialog, EmptyState, IconButton, Menu, Popover, SearchInput, Too
 type Field = AirtableFieldDefinition
 type FieldType = AirtableFieldType
 type Row = Record<string, unknown> & { id: string }
-type ViewType = 'grid' | 'form' | 'calendar' | 'gallery' | 'kanban' | 'timeline' | 'gantt' | 'list' | 'map'
+type ViewType = 'grid' | 'form' | 'calendar' | 'gallery' | 'kanban' | 'timeline' | 'gantt' | 'list' | 'map' | 'today'
 type FilterRule = { fieldId: string; operator: string; value: string }
 type FilterGroup = { id: string; logic: 'و' | 'أو'; rules: FilterRule[]; groups: FilterGroup[] }
 type SortRule = { fieldId: string; direction: 'asc' | 'desc' }
@@ -101,10 +112,12 @@ type ViewSnapshot = {
 type GridRenderItem =
   | { kind: 'group'; key: string; fieldId: string; value: string; depth: number; count: number }
   | { kind: 'row'; row: Row }
+type RowContextMenuState = { row: Row; x: number; y: number } | null
 const EMPTY_ROWS: Row[] = []
 
 const VIEW_TYPES: ReadonlyArray<{ id: ViewType; label: string; icon: LucideIcon }> = [
   { id: 'grid', label: 'جدول', icon: Table2 },
+  { id: 'today', label: 'اليوم', icon: CalendarDays },
   { id: 'form', label: 'نموذج', icon: FileText },
   { id: 'calendar', label: 'تقويم', icon: CalendarDays },
   { id: 'gallery', label: 'معرض', icon: Image },
@@ -141,6 +154,31 @@ function containsFieldReference(value: unknown, fieldId: string): boolean {
   if (value === fieldId) return true
   if (Array.isArray(value)) return value.some((item) => containsFieldReference(item, fieldId))
   return isRecord(value) && Object.values(value).some((item) => containsFieldReference(item, fieldId))
+}
+
+function activityValue(value: unknown): string {
+  if (value == null || value === '') return 'فارغ'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+function formatActivityTime(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ar')
+}
+
+function recordChangeDescription(operation: Record<string, unknown>, fields: Field[]): string {
+  const before = isRecord(operation.before_json) ? operation.before_json : {}
+  const after = isRecord(operation.after_json) ? operation.after_json : {}
+  const beforeCells = isRecord(before.cells) ? before.cells : {}
+  const afterCells = isRecord(after.cells) ? after.cells : {}
+  const changedIds = [...new Set([...Object.keys(beforeCells), ...Object.keys(afterCells)])]
+    .filter((fieldId) => JSON.stringify(beforeCells[fieldId]) !== JSON.stringify(afterCells[fieldId]))
+  if (!changedIds.length) return operation.op_type === 'create' ? 'إنشاء السجل' : 'تغيير حالة السجل'
+  return changedIds.slice(0, 3).map((fieldId) => {
+    const fieldName = fields.find((field) => field.id === fieldId)?.name ?? fieldId
+    return `${fieldName}: من ${activityValue(beforeCells[fieldId])} إلى ${activityValue(afterCells[fieldId])}`
+  }).join(' · ')
 }
 
 function stringValue(value: unknown, fallback = ''): string {
@@ -411,11 +449,20 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   storeContext: AirtableStoreContext
   onSnapshotChange: Dispatch<SetStateAction<AirtableSnapshot | null>>
 }) {
-  const [activeTable, setActiveTable] = useState(tables[0] ?? '')
+  const activeTableStorageKey = `command-system:airtable:active-table:v1:${encodeURIComponent(baseId)}`
+  const storedActiveTable = typeof window === 'undefined' ? null : window.localStorage.getItem(activeTableStorageKey)
+  const initialTable = storedActiveTable && tables.includes(storedActiveTable) ? storedActiveTable : tables[0] ?? ''
+  const viewTypeStorageKey = `command-system:airtable:active-view:v1:${encodeURIComponent(baseId)}:${encodeURIComponent(initialTable)}`
+  const storedViewType = typeof window === 'undefined' ? null : window.localStorage.getItem(viewTypeStorageKey)
+  const initialViewType = VIEW_TYPES.some(({ id }) => id === storedViewType) ? storedViewType as ViewType : 'grid'
+  const [activeTableSelection, setActiveTableSelection] = useState(initialTable)
+  const activeTable = tables.includes(activeTableSelection)
+    ? activeTableSelection
+    : storedActiveTable && tables.includes(storedActiveTable) ? storedActiveTable : tables[0] ?? ''
   const storageKey = `command-system:airtable:grid:v2:${encodeURIComponent(baseId)}:${encodeURIComponent(activeTable)}`
   const fieldStorageKey = `command-system:airtable:fields:v1:${encodeURIComponent(baseId)}:${encodeURIComponent(activeTable)}`
   const [fields, setFields] = useState<Field[]>(() => {
-    const storedRemoteFields = remoteFields(snapshot, baseId, tables[0] ?? '')
+    const storedRemoteFields = remoteFields(snapshot, baseId, initialTable)
     if (storedRemoteFields !== null) return storedRemoteFields
     if (system.previewMode) {
       try {
@@ -468,10 +515,11 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     return { ...current, [activeTable]: nextRows }
   })
   const [viewsOpen, setViewsOpen] = useState(true)
-  const [viewType, setViewType] = useState<ViewType>('grid')
+  const [viewType, setViewType] = useState<ViewType>(initialViewType)
   const [calendarMonthOffset, setCalendarMonthOffset] = useState(0)
   const [calendarMode, setCalendarMode] = useState<'month' | 'week'>('month')
   const [calendarToday] = useState(() => new Date())
+  const [todayNow, setTodayNow] = useState(() => new Date())
   const [viewSettings, setViewSettings] = useState<Record<string, string>>({})
   const [trashOpen, setTrashOpen] = useState(false)
   const [draggedKanbanRow, setDraggedKanbanRow] = useState<string | null>(null)
@@ -481,6 +529,12 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selectedCell, setSelectedCell] = useState<{ rowId: string; fieldId: string } | null>(null)
   const [expandedRow, setExpandedRow] = useState<Row | null>(null)
+  const [rowContextMenu, setRowContextMenu] = useState<RowContextMenuState>(null)
+  const [recordActivityType, setRecordActivityType] = useState<'note' | 'call' | 'comment'>('note')
+  const [activitySaving, setActivitySaving] = useState(false)
+  const activityInputRef = useRef<HTMLInputElement>(null)
+  const focusActivityOnOpenRef = useRef(false)
+  const openedRecordHashRef = useRef('')
   const [fieldModal, setFieldModal] = useState(false)
   const [fieldStep, setFieldStep] = useState<'picker' | 'configure'>('picker')
   const [fieldAdvancedOpen, setFieldAdvancedOpen] = useState(false)
@@ -528,7 +582,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const [tableDescription, setTableDescription] = useState('')
   const [tableColor, setTableColor] = useState('#00d4ff')
   const [recordNote, setRecordNote] = useState('')
-  const [recordNotes, setRecordNotes] = useState<Record<string, string[]>>({})
   const [formValues, setFormValues] = useState<Record<string, unknown>>({})
   const viewStorageKey = `command-system:airtable:views:v1:${encodeURIComponent(baseId)}:${encodeURIComponent(activeTable)}`
   const viewSnapshotsRef = useRef<Partial<Record<ViewType, ViewSnapshot>>>((() => {
@@ -552,6 +605,24 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const lastViewConfigRef = useRef<Map<string, string>>(new Map())
   const searchRef = useRef<HTMLInputElement>(null)
   const gridWrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setTodayNow(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  useEffect(() => {
+    if (activeTable && tables.includes(activeTable)) {
+      window.localStorage.setItem(activeTableStorageKey, activeTable)
+    }
+  }, [activeTable, activeTableStorageKey, tables])
+  useEffect(() => {
+    if (activeTable && tables.includes(activeTable)) {
+      window.localStorage.setItem(
+        `command-system:airtable:active-view:v1:${encodeURIComponent(baseId)}:${encodeURIComponent(activeTable)}`,
+        viewType,
+      )
+    }
+  }, [activeTable, baseId, tables, viewType])
 
   useEffect(() => {
     if (!system.previewMode) return
@@ -603,7 +674,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         .map((table) => stringValue(table.name))
       setTables(nextTables)
       const nextActiveTable = nextTables.includes(activeTable) ? activeTable : nextTables[0] ?? ''
-      setActiveTable(nextActiveTable)
+      setActiveTableSelection(nextActiveTable)
       const nextFields = remoteFields(next, baseId, nextActiveTable)
       if (nextFields) setFields(nextFields)
     }
@@ -651,14 +722,44 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     if (searchExpanded) searchRef.current?.focus()
   }, [searchExpanded])
 
+  useEffect(() => {
+    if (!expandedRow || !focusActivityOnOpenRef.current) return
+    focusActivityOnOpenRef.current = false
+    window.requestAnimationFrame(() => activityInputRef.current?.focus())
+  }, [expandedRow])
+
+  useEffect(() => {
+    let frame = 0
+    const openLinkedRow = () => {
+      const hash = window.location.hash
+      if (!hash || hash === openedRecordHashRef.current) return
+      const match = hash.match(/^#record=([0-9a-f-]+)$/i)
+      const linkedRow = match ? rows.find((row) => row.id === match[1]) : undefined
+      if (!linkedRow) return
+      frame = window.requestAnimationFrame(() => {
+        openedRecordHashRef.current = hash
+        setExpandedRow(linkedRow)
+      })
+    }
+    openLinkedRow()
+    window.addEventListener('hashchange', openLinkedRow)
+    return () => {
+      window.removeEventListener('hashchange', openLinkedRow)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
+  }, [rows])
+
   const commit = (updater: (current: Row[]) => Row[]) => {
     setRows(updater)
+  }
+  const openRowContextMenu = (row: Row, x: number, y: number) => {
+    setRowContextMenu({ row, x, y })
   }
   const primaryFieldId = fields.find((field) => field.isPrimary)?.id ?? fields[0]?.id
   const visibleFields = fields.filter((field) => field.id === primaryFieldId || !hiddenFields.has(field.id))
   const pinnedOffset = (fieldId: string) => {
     const index = visibleFields.findIndex((field) => field.id === fieldId)
-    return 40 + visibleFields.slice(0, index).filter((field) => field.id === primaryFieldId || pinnedFields.has(field.id))
+    return 64 + visibleFields.slice(0, index).filter((field) => field.id === primaryFieldId || pinnedFields.has(field.id))
       .reduce((total, field) => total + field.width, 0)
   }
   const visibleRows = useMemo(() => {
@@ -713,13 +814,28 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
         return
       }
     }
+    const previousValue = rows.find((row) => row.id === rowId)?.[fieldId]
     setImportError('')
     commit((current) => current.map((row) => row.id === rowId ? { ...row, [fieldId]: value, updatedAt: new Date().toISOString() } : row))
     if (activeTableId) {
       void executeAirtableOperation(storeContext, 'patch_at_record_cells', {
         p_record_id: rowId,
         p_patch: { [fieldId]: value },
-      }, baseId).catch(() => setImportError('تعذّر حفظ تعديل الخلية. حاول مرة أخرى.'))
+      }, baseId).catch(() => {
+        setRows((current) => current.map((row) => row.id === rowId && Object.is(row[fieldId], value)
+          ? { ...row, [fieldId]: previousValue }
+          : row))
+        setExpandedRow((current) => current?.id === rowId && Object.is(current[fieldId], value)
+          ? { ...current, [fieldId]: previousValue }
+          : current)
+        onSnapshotChange((current) => current ? {
+          ...current,
+          records: current.records.map((record) => record.id === rowId && isRecord(record.cells) && Object.is(record.cells[fieldId], value)
+            ? { ...record, cells: { ...record.cells, [fieldId]: previousValue } }
+            : record),
+        } : current)
+        setImportError('تعذّر حفظ تعديل الخلية. لم يُحفظ التغيير؛ حاول مرة أخرى.')
+      })
       onSnapshotChange((current) => current ? {
         ...current,
         records: current.records.map((record) => record.id === rowId
@@ -737,7 +853,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       .map((table) => stringValue(table.name))
     setTables(nextTables)
     const nextActiveTable = nextTables.includes(activeTable) ? activeTable : nextTables[0] ?? ''
-    setActiveTable(nextActiveTable)
+    setActiveTableSelection(nextActiveTable)
     const nextFields = remoteFields(next, baseId, nextActiveTable)
     if (nextFields) setFields(nextFields)
   }
@@ -849,6 +965,121 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       } : current)
     } catch {
       setImportError('تعذّر إضافة السجل. تحقّق من الاتصال ثم أعد المحاولة.')
+    }
+  }
+  const createRowAt = async (index: number, sourceRow?: Row) => {
+    if (!activeTableId) {
+      setImportError('تعذّر تحديد الجدول الحالي لإضافة السجل.')
+      return
+    }
+    const positionFor = (row: Row | undefined) => {
+      if (!row) return null
+      const position = snapshot?.records.find((record) => record.id === row.id)?.position
+      return typeof position === 'string' ? position : null
+    }
+    let position: string
+    try {
+      position = fractionalIndexBetween(positionFor(rows[index - 1]), positionFor(rows[index]))
+    } catch {
+      setImportError('تعذّر تحديد موضع السجل. حدّث الجدول ثم أعد المحاولة.')
+      return
+    }
+    const now = new Date().toISOString()
+    const cells = sourceRow
+      ? Object.fromEntries(fields
+        .filter((field) => !COMPUTED_FIELD_TYPES.has(field.type) && sourceRow[field.id] !== undefined)
+        .map((field) => [field.id, sourceRow[field.id]]))
+      : {
+        ...Object.fromEntries(fields
+          .filter((field) => field.defaultValue !== undefined && !COMPUTED_FIELD_TYPES.has(field.type))
+          .map((field) => [field.id, field.defaultValue])),
+        ...Object.fromEntries(fields
+          .filter((field) => storeContext.offline && field.type === 'autonumber')
+          .map((field) => [field.id, allocateAutoNumber(field.id)])),
+        ...Object.fromEntries(fields
+          .filter((field) => ['created_time', 'last_modified_time'].includes(field.type))
+          .map((field) => [field.id, now])),
+      }
+    try {
+      const recordId = await executeAirtableOperation(storeContext, 'create_at_record', {
+        p_table_id: activeTableId,
+        p_cells: cells,
+        p_position: position,
+      }, baseId)
+      const newRow = { id: recordId, createdAt: now, updatedAt: now, ...cells }
+      commit((current) => {
+        const next = [...current]
+        next.splice(index, 0, newRow)
+        return next
+      })
+      onSnapshotChange((current) => current ? {
+        ...current,
+        records: [...current.records, {
+          id: recordId,
+          organization_id: storeContext.organizationId ?? 'offline',
+          table_id: activeTableId,
+          cells,
+          position,
+          autonumber: rows.length + 1,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+        }],
+      } : current)
+      setImportError('')
+    } catch {
+      setImportError('تعذّر إضافة السجل. تحقّق من الاتصال ثم أعد المحاولة.')
+    }
+  }
+  const deleteContextRow = async (row: Row) => {
+    if (!window.confirm('حذف هذا السجل؟ يمكن استعادته من سلة المحذوفات.')) return
+    try {
+      await executeAirtableOperation(storeContext, 'delete_at_record', { p_record_id: row.id }, baseId)
+      commit((current) => current.filter((item) => item.id !== row.id))
+      const deletedAt = new Date().toISOString()
+      onSnapshotChange((current) => current ? {
+        ...current,
+        records: current.records.map((record) => record.id === row.id
+          ? { ...record, deleted_at: deletedAt, updated_at: deletedAt }
+          : record),
+      } : current)
+      setImportError('')
+    } catch {
+      setImportError('تعذّر حذف السجل. تحقّق من صلاحياتك والاتصال ثم أعد المحاولة.')
+    }
+  }
+  const addRecordActivity = async () => {
+    const body = recordNote.trim()
+    if (!expandedRow || !body || activitySaving) return
+    setActivitySaving(true)
+    let saved = false
+    try {
+      if (recordActivityType === 'comment') {
+        await executeAirtableOperation(storeContext, 'create_at_record_comment', {
+          p_base_id: baseId,
+          p_record_id: expandedRow.id,
+          p_body: body,
+        }, baseId)
+      } else {
+        await executeAirtableOperation(storeContext, 'create_at_record_activity', {
+          p_base_id: baseId,
+          p_record_id: expandedRow.id,
+          p_activity_type: recordActivityType,
+          p_body: body,
+        }, baseId)
+      }
+      saved = true
+      const next = await loadAirtableSnapshot(storeContext)
+      onSnapshotChange(() => next)
+      setRowsByTable(remoteRows(next, baseId))
+      setRecordNote('')
+      setImportError('')
+    } catch {
+      setImportError(saved
+        ? 'تم حفظ النشاط، لكن تعذّر تحديث العرض. أعد تحميل الصفحة للتحقق منه.'
+        : 'تعذّر حفظ النشاط. لم يظهر في السجل حتى تأكيد الحفظ.')
+    } finally {
+      setActivitySaving(false)
     }
   }
   const addRecordFromForm = () => {
@@ -1272,7 +1503,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setTables((current) => [...current, name])
       setRowsByTable((current) => ({ ...current, [name]: [] }))
       setFields(initialFields)
-      setActiveTable(name)
+      setActiveTableSelection(name)
       setHiddenFields(new Set())
       viewSnapshotsRef.current = {}
       onSnapshotChange(nextSnapshot)
@@ -1281,7 +1512,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     }
   }
   const selectTable = (table: string) => {
-    setActiveTable(table)
+    setActiveTableSelection(table)
     const fieldsFromStore = remoteFields(snapshot, baseId, table)
     if (fieldsFromStore !== null) {
       setFields(fieldsFromStore)
@@ -1324,7 +1555,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       delete next[table]
       return next
     })
-    if (activeTable === table) setActiveTable(name)
+    if (activeTable === table) setActiveTableSelection(name)
     setTableMenu(null)
   }
   const duplicateTable = (table: string) => {
@@ -1359,7 +1590,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       delete next[table]
       return next
     })
-    if (activeTable === table) setActiveTable(nextTables[0] ?? '')
+    if (activeTable === table) setActiveTableSelection(nextTables[0] ?? '')
     setTableMenu(null)
   }
   const hideTable = (table: string) => {
@@ -1761,7 +1992,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
     calendarMode,
     calendarToday,
   )
-  const missingViewFields = viewType === 'grid' || viewType === 'form'
+  const missingViewFields = viewType === 'grid' || viewType === 'form' || viewType === 'today'
     ? []
     : missingRequiredViewFields(viewType, fields)
   const createMissingViewField = async (missing: typeof missingViewFields[number]) => {
@@ -1793,8 +2024,84 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       setImportError('تعذّر إنشاء الحقل المطلوب للعرض.')
     }
   }
+  const createCrmTemplate = async () => {
+    try {
+      const result = await executeAirtableOperation(storeContext, 'create_at_crm_template', {
+        p_base_id: baseId,
+      }, baseId)
+      const parsedResult = crmTemplateResultSchema.safeParse(JSON.parse(result))
+      if (!parsedResult.success) throw new Error('CRM_TEMPLATE_RESULT_INVALID')
+      const nextSnapshot = await loadAirtableSnapshot(storeContext)
+      const dealsTable = nextSnapshot.tables.find((table) => table.id === parsedResult.data.dealsTableId)
+      if (typeof dealsTable?.name !== 'string') throw new Error('CRM_TEMPLATE_TABLE_MISSING')
+      const nextTables = nextSnapshot.tables
+        .filter((table) => table.base_id === baseId && table.deleted_at == null)
+        .map((table) => stringValue(table.name))
+      const nextFields = remoteFields(nextSnapshot, baseId, dealsTable.name) ?? []
+      onSnapshotChange(() => nextSnapshot)
+      setRowsByTable(remoteRows(nextSnapshot, baseId))
+      setTables(nextTables)
+      setActiveTableSelection(dealsTable.name)
+      setFields(nextFields)
+      setViewType('kanban')
+      setHiddenFields(new Set())
+      setFilterRules([])
+      setFilterLogic('و')
+      setFilterGroups([])
+      setGroupField('')
+      setGroupFields([])
+      setSortRules([])
+      setPinnedFields(new Set([parsedResult.data.dealNameFieldId]))
+      setSummary({})
+      setImportError('')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ''
+      setImportError(message.includes('CRM_TEMPLATE_ALREADY_EXISTS')
+        ? 'يوجد بالفعل جدول من قالب العملاء في هذه القاعدة.'
+        : message === 'FORBIDDEN'
+          ? 'تحتاج إلى صلاحية محرر لإنشاء قالب CRM.'
+          : 'تعذّر إنشاء قالب CRM. تحقّق من الاتصال والصلاحيات ثم أعد المحاولة.')
+    }
+  }
   const kanbanStatusField = fields.find((field) => field.type === 'single_select')?.id ?? 'status'
   const kanbanStatuses = String(fields.find((field) => field.id === kanbanStatusField)?.options?.choices ?? '').split(',').map((status) => status.trim()).filter(Boolean)
+  const kanbanValueField = fields.find((field) => field.name === 'القيمة' && field.type === 'currency')
+  const kanbanOwnerField = fields.find((field) => field.name === 'المسؤول')
+  const kanbanNextActivityField = fields.find((field) => field.name === 'النشاط التالي' && field.type === 'date_time')
+  const businessTimeZone = timezoneForDialect(system.blueprint.dialect)
+  const businessToday = businessDateKey(todayNow, businessTimeZone) ?? ''
+  const crmTables = (snapshot?.tables ?? []).filter((table) => table.base_id === baseId && table.deleted_at == null)
+  const contactsTable = crmTables.find((table) => table.name === 'جهات الاتصال')
+  const dealsTable = crmTables.find((table) => table.name === 'الصفقات')
+  const contactsFields = contactsTable
+    ? snapshot?.fields.filter((field) => field.table_id === contactsTable.id) ?? []
+    : []
+  const dealsFields = dealsTable
+    ? snapshot?.fields.filter((field) => field.table_id === dealsTable.id) ?? []
+    : []
+  const contactsPrimary = contactsFields.find((field) => field.is_primary === true) ?? contactsFields[0]
+  const dealsPrimary = dealsFields.find((field) => field.is_primary === true) ?? dealsFields[0]
+  const dealsStage = dealsFields.find((field) => field.name === 'المرحلة' && field.field_type === 'single_select')
+  const dealsNextActivity = dealsFields.find((field) => field.name === 'النشاط التالي')
+  const liveContacts = contactsTable
+    ? (snapshot?.records ?? []).filter((record) => record.table_id === contactsTable.id && record.deleted_at == null)
+    : []
+  const liveDeals = dealsTable
+    ? (snapshot?.records ?? []).filter((record) => record.table_id === dealsTable.id && record.deleted_at == null)
+    : []
+  const dealStageNames = dealsStage && isRecord(dealsStage.options) && typeof dealsStage.options.choices === 'string'
+    ? dealsStage.options.choices.split(',').map((stage) => stage.trim()).filter(Boolean)
+    : []
+  const todaySummary = buildTodaySummary({
+    contacts: liveContacts,
+    deals: liveDeals,
+    today: businessToday,
+    timeZone: businessTimeZone,
+    stageFieldId: dealsStage ? String(dealsStage.id) : undefined,
+    dueDateFieldId: dealsNextActivity ? String(dealsNextActivity.id) : undefined,
+    stages: dealStageNames,
+    closedStages: ['فائزة', 'خاسرة'],
+  })
   const hierarchyField = fields.find((field) => field.type === 'linked_record' && field.options?.linkedTable === activeTable)
   const parentIds = (row: Row) => {
     if (!hierarchyField) return []
@@ -1905,6 +2212,9 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             {addMenu && (
               <div className="airtable-table-popover add-table-popover">
                 <button type="button" onClick={() => { addTable(); setAddMenu(false) }}>جدول جديد فارغ</button>
+                <button type="button" onClick={() => { setAddMenu(false); void createCrmTemplate() }}>
+                  <UsersRound size={14} strokeWidth={1.75} aria-hidden="true" /> قالب جهات الاتصال والشركات والصفقات
+                </button>
                 <button type="button" onClick={() => { fileRef.current?.click(); setAddMenu(false) }}>استيراد CSV / TSV / JSON</button>
                 <button type="button" onClick={() => { fileRef.current?.click(); setAddMenu(false) }}>استيراد PDF أو كتالوج</button>
                 {hiddenTables.size > 0 && <button type="button" onClick={() => setHiddenTables(new Set())}>إظهار الجداول المخفية ({hiddenTables.size})</button>}
@@ -2086,10 +2396,59 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
             </div>
           )}
 
+          {viewType === 'today' && (
+            <div className="airtable-today-dashboard">
+              <header>
+                <div><h2>اليوم</h2><p>{new Intl.DateTimeFormat('ar', { dateStyle: 'full', timeZone: businessTimeZone }).format(todayNow)}</p></div>
+                {(!contactsTable || !dealsTable) && <Button variant="secondary" onClick={() => void createCrmTemplate()}>
+                  <UsersRound size={15} strokeWidth={1.75} aria-hidden="true" /> إنشاء قالب CRM فارغ
+                </Button>}
+              </header>
+              <div className="airtable-today-cards">
+                <section className="airtable-today-card">
+                  <header><h3>متابعات متأخرة</h3><output dir="ltr">{todaySummary.overdueDeals.length}</output></header>
+                  {!dealsTable
+                    ? <EmptyState title="لا يوجد جدول للصفقات" description="أنشئ قالب CRM لبدء متابعة الصفقات." icon={CalendarDays} />
+                    : todaySummary.overdueDeals.length
+                      ? <ul>{todaySummary.overdueDeals.slice(0, 8).map((record) => {
+                        const cells = isRecord(record.cells) ? record.cells : {}
+                        return <li key={String(record.id)}>
+                          <strong>{String(cells[String(dealsPrimary?.id ?? '')] ?? 'صفقة بلا اسم')}</strong>
+                          <time dir="ltr">{formatActivityTime(cells[String(dealsNextActivity?.id ?? '')])}</time>
+                        </li>
+                      })}</ul>
+                      : <EmptyState title="لا توجد متابعات متأخرة" description="تُحسب المتابعات من مواعيد الصفقات المحفوظة." icon={CalendarDays} />}
+                </section>
+                <section className="airtable-today-card">
+                  <header><h3>الصفقات حسب المرحلة</h3><output dir="ltr">{liveDeals.length}</output></header>
+                  {todaySummary.dealsByStage.length
+                    ? <ul>{todaySummary.dealsByStage.map(({ name, count }) => <li key={name}><span>{name}</span><output dir="ltr">{count}</output></li>)}</ul>
+                    : <EmptyState title="لا توجد مراحل للصفقات" description="أضف خيارات إلى حقل المرحلة لعرض التوزيع." icon={Columns3} />}
+                  {todaySummary.unassignedDeals > 0 && <p className="airtable-today-unassigned">غير مصنفة <output dir="ltr">{todaySummary.unassignedDeals}</output></p>}
+                  {liveDeals.length === 0 && <EmptyState title="لا توجد صفقات بعد" description="تظهر الأعداد بعد إضافة صفقات فعلية إلى الجدول." icon={Rows3} />}
+                </section>
+                <section className="airtable-today-card">
+                  <header><h3>جهات اتصال جديدة اليوم</h3><output dir="ltr">{todaySummary.newContacts.length}</output></header>
+                  {!contactsTable
+                    ? <EmptyState title="لا يوجد جدول لجهات الاتصال" description="أنشئ قالب CRM لبدء تسجيل جهات الاتصال." icon={UserRound} />
+                    : todaySummary.newContacts.length
+                      ? <ul>{todaySummary.newContacts.slice(0, 8).map((record) => {
+                        const cells = isRecord(record.cells) ? record.cells : {}
+                        return <li key={String(record.id)}>
+                          <strong>{String(cells[String(contactsPrimary?.id ?? '')] ?? 'سجل بلا اسم')}</strong>
+                          <time dir="ltr">{formatActivityTime(record.created_at)}</time>
+                        </li>
+                      })}</ul>
+                      : <EmptyState title="لا توجد جهات اتصال جديدة اليوم" description="يعتمد العدد على سجلات جهات الاتصال المنشأة اليوم حسب توقيت النشاط." icon={UserRound} />}
+                </section>
+              </div>
+            </div>
+          )}
+
           {viewType === 'grid' && (
             <>
-              <div className="airtable-grid" role="table" aria-label={`جدول ${activeTable}`} style={{ minWidth: 80 + visibleFields.reduce((sum, field) => sum + field.width, 0) }}>
-                <div className="airtable-grid-row airtable-grid-header" role="row" style={{ gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
+              <div className="airtable-grid" role="table" aria-label={`جدول ${activeTable}`} style={{ minWidth: 104 + visibleFields.reduce((sum, field) => sum + field.width, 0) }}>
+              <div className="airtable-grid-row airtable-grid-header" role="row" style={{ gridTemplateColumns: `64px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
                   <div role="columnheader" aria-label="رقم الصف"><Hash size={16} strokeWidth={1.75} aria-hidden="true" /></div>
                   {visibleFields.map((field) => {
                     const FieldIcon = AIRTABLE_FIELD_TYPES.find((item) => item.id === field.type)?.icon ?? Table2
@@ -2320,9 +2679,19 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                     const row = item.row
                     const rowIndex = visibleRows.findIndex((item) => item.id === row.id)
                     return <div className={selected.has(row.id) ? 'airtable-grid-row selected-row' : 'airtable-grid-row'} role="row" tabIndex={0} key={row.id} style={{
-                      gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px`,
+                      gridTemplateColumns: `64px ${visibleFields.map((field) => `${field.width}px`).join(' ')}`,
                       borderInlineStartColor: rowColor ? (statusStyles[String(row[rowColor])] ? `var(--status-${statusStyles[String(row[rowColor])]})` : 'var(--at-line)') : undefined,
-                    }}>
+                    }}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        openRowContextMenu(row, event.clientX, event.clientY)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                        event.preventDefault()
+                        const bounds = event.currentTarget.getBoundingClientRect()
+                        openRowContextMenu(row, bounds.left, bounds.top + bounds.height / 2)
+                      }}>
                       <div role="cell" className="airtable-row-controls">
                         <span className="airtable-row-number">{rowIndex + 1}</span>
                         <input className="airtable-row-checkbox" type="checkbox" checked={selected.has(row.id)} onChange={() => toggleRow(row.id)} aria-label={`تحديد الصف ${rowIndex + 1}`} />
@@ -2365,23 +2734,6 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           ) : renderCell(row, field)}
                         </div>
                       ))}
-                      <div className="airtable-row-actions">
-                        <Menu
-                          trigger={<IconButton icon={MoreHorizontal} label={`خيارات الصف ${rowIndex + 1}`} />}
-                          items={[
-                            { label: 'تكرار السجل', onSelect: () => commit((current) => [...current, { ...row, id: crypto.randomUUID() }]) },
-                            { label: 'إدراج سجل قبله', onSelect: () => {
-                              const index = rows.findIndex((item) => item.id === row.id)
-                              commit((current) => [...current.slice(0, index), { id: crypto.randomUUID() }, ...current.slice(index)])
-                            } },
-                            { label: 'إدراج سجل بعده', onSelect: () => {
-                              const index = rows.findIndex((item) => item.id === row.id)
-                              commit((current) => [...current.slice(0, index + 1), { id: crypto.randomUUID() }, ...current.slice(index + 1)])
-                            } },
-                            { label: 'حذف السجل', onSelect: () => commit((current) => current.filter((item) => item.id !== row.id)) },
-                          ]}
-                        />
-                      </div>
                     </div>
                   })())}
                 {rows.length === 0 && <div className="airtable-grid-empty">
@@ -2395,7 +2747,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                 <div className="airtable-grid-row airtable-add-row">
                   <button type="button" onClick={() => void addRow()}><Plus size={14} /> إضافة صف</button>
                 </div>
-                <div className="airtable-summary-row" style={{ gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
+                <div className="airtable-summary-row" style={{ gridTemplateColumns: `64px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
                   <div>الإجماليات</div>
                   {visibleFields.map((field) => (
                     <div key={field.id} className="airtable-summary-cell">
@@ -2419,15 +2771,22 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   ? <EmptyState title="لا توجد خيارات للأعمدة" description="أضف خيارات إلى حقل الاختيار لإعداد أعمدة اللوحة." icon={Columns3} />
                   : kanbanStatuses.map((status) => {
                 const statusRows = visibleRows.filter((row) => String(row[kanbanStatusField] ?? '') === status)
-                const total = statusRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+                  const total = kanbanValueField
+                    ? statusRows.reduce((sum, row) => sum + (Number(row[kanbanValueField.id]) || 0), 0)
+                    : null
                 return <section key={status} onDragOver={(event) => event.preventDefault()} onDrop={() => {
                   if (draggedKanbanRow) updateRow(draggedKanbanRow, kanbanStatusField, status)
                   setDraggedKanbanRow(null)
                 }}>
-                  <header><strong>{status}</strong><span>{statusRows.length} · {formatCurrency(total)}</span></header>
+                    <header><strong>{status}</strong><span>{statusRows.length}{total === null ? '' : ` · ${formatCurrency(total)}`}</span></header>
                   {statusRows.map((row) => (
                     <button type="button" className="airtable-kanban-card" draggable key={row.id} onDragStart={() => setDraggedKanbanRow(row.id)} onClick={() => setExpandedRow(row)}>
-                      <strong>{String(row.name)}</strong><span>{String(row.city)}</span><span className={`airtable-status-pill ${statusStyles[status] ?? 'blue'}`}>{status}</span>
+                        <strong>{String(row[primaryFieldId ?? ''] ?? 'بدون اسم')}</strong>
+                        {kanbanValueField && row[kanbanValueField.id] != null && <span dir="ltr">{formatCurrency(row[kanbanValueField.id])}</span>}
+                        {kanbanOwnerField && row[kanbanOwnerField.id] != null && <span>{String(row[kanbanOwnerField.id])}</span>}
+                        {kanbanNextActivityField && row[kanbanNextActivityField.id] != null
+                          && <span dir="ltr">{formatActivityTime(row[kanbanNextActivityField.id])}</span>}
+                        <span className={`airtable-status-pill ${statusStyles[status] ?? 'blue'}`}>{status}</span>
                     </button>
                   ))}
                   <button type="button" className="airtable-kanban-add" onClick={() => void addRow()}><Plus size={14} /> إضافة بطاقة</button>
@@ -2572,7 +2931,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
       >
         {expandedRow && (
           <div className="airtable-record-modal">
-            <header><strong>{String(expandedRow.name || 'سجل جديد')}</strong><button type="button" aria-label="إغلاق" onClick={() => setExpandedRow(null)}><X size={15} /></button></header>
+            <header><strong>{String((primaryFieldId && expandedRow[primaryFieldId]) || 'سجل جديد')}</strong><button type="button" aria-label="إغلاق" onClick={() => setExpandedRow(null)}><X size={15} /></button></header>
             <div className="airtable-record-layout">
               <div className="airtable-record-fields">{fields.map((field) => {
                 const commitRecordValue = (value: unknown) => {
@@ -2590,33 +2949,149 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           : <input type={field.type === 'number' || field.type === 'currency' || field.type === 'percent' ? 'number' : field.type === 'date_time' ? (field.options?.includeTime ? 'datetime-local' : 'date') : field.type === 'email' ? 'email' : field.type === 'url' ? 'url' : 'text'} value={String(expandedRow[field.id] ?? '')} dir={['phone', 'email', 'url', 'number', 'currency', 'percent', 'date_time', 'duration'].includes(field.type) ? 'ltr' : undefined} onChange={(event) => commitRecordValue(['number', 'percent'].includes(field.type) ? Number(event.target.value) : event.target.value)} />}
                 </label>
               })}</div>
-              <aside><h3>النشاط وسجل التعديلات</h3><p>تم إنشاء السجل · آخر تعديل {String(expandedRow.updatedAt ?? expandedRow.createdAt ?? 'الآن')}</p>
-                {(recordNotes[expandedRow.id] ?? []).map((note, index) => <p className="airtable-record-note" key={`${expandedRow.id}-${index}`}>{note}</p>)}
-                {(snapshot?.operations ?? []).filter((operation) => operation.entity_id === expandedRow.id).slice(0, 8).map((operation, index) => (
-                  <p className="airtable-record-note" key={String(operation.id ?? index)}>
-                    <strong>{String(operation.op_type ?? 'تعديل')}</strong>
-                    <small dir="ltr">{String(operation.created_at ?? '')}</small>
-                  </p>
-                ))}
-                <input aria-label="ملاحظة جديدة" placeholder="اكتب ملاحظة داخلية… اذكر شخصاً بـ @mention" value={recordNote} onChange={(event) => setRecordNote(event.target.value)} />
-                <button type="button" onClick={() => {
-                  const note = recordNote.trim()
-                  if (!note) return
-                  setRecordNotes((current) => ({ ...current, [expandedRow.id]: [...(current[expandedRow.id] ?? []), note] }))
-                  setRecordNote('')
-                  void executeAirtableOperation(storeContext, 'create_at_record_comment', {
-                    p_base_id: baseId,
-                    p_record_id: expandedRow.id,
-                    p_body: note,
-                  }, baseId).then(() => {
-                    setImportError('')
-                  }).catch(() => setImportError('تعذّر مزامنة التعليق. سيبقى ظاهرًا محليًا حتى استعادة الاتصال.'))
-                }}>إضافة ملاحظة</button>
+              <aside className="airtable-record-activity">
+                <h3>النشاط وسجل التعديلات</h3>
+                <div className="airtable-record-activity-list" aria-live="polite">
+                  {[
+                    ...(snapshot?.comments ?? [])
+                      .filter((comment) => comment.record_id === expandedRow.id && comment.deleted_at == null)
+                      .map((comment) => ({
+                        id: String(comment.id),
+                        kind: String(comment.activity_type ?? 'comment'),
+                        body: String(comment.body ?? ''),
+                        createdAt: comment.created_at,
+                      })),
+                    ...(snapshot?.operations ?? [])
+                      .filter((operation) => operation.entity_type === 'at_records' && operation.entity_id === expandedRow.id)
+                      .map((operation) => ({
+                        id: String(operation.id),
+                        kind: 'change',
+                        body: recordChangeDescription(operation, fields),
+                        createdAt: operation.created_at,
+                      })),
+                  ]
+                    .sort((left, right) => String(right.createdAt ?? '').localeCompare(String(left.createdAt ?? '')))
+                    .slice(0, 20)
+                    .map((activity) => (
+                      <article className="airtable-record-activity-item" key={activity.id}>
+                        <strong>{activity.kind === 'note' ? 'ملاحظة' : activity.kind === 'call' ? 'مكالمة' : activity.kind === 'comment' ? 'تعليق' : 'تغيير'}</strong>
+                        <p>{activity.body}</p>
+                        <time dir="ltr">{formatActivityTime(activity.createdAt)}</time>
+                      </article>
+                    ))}
+                  {!(snapshot?.comments ?? []).some((comment) => comment.record_id === expandedRow.id && comment.deleted_at == null)
+                    && !(snapshot?.operations ?? []).some((operation) => operation.entity_type === 'at_records' && operation.entity_id === expandedRow.id)
+                    && <EmptyState title="لا يوجد نشاط بعد" description="ستظهر هنا الملاحظات والتعليقات وتغييرات السجل المحفوظة." icon={MessageSquare} />}
+                </div>
+                <label className="airtable-record-activity-type">نوع النشاط
+                  <select value={recordActivityType} onChange={(event) => {
+                    const value = event.target.value
+                    if (value === 'note' || value === 'call' || value === 'comment') setRecordActivityType(value)
+                  }}>
+                    <option value="note">ملاحظة</option>
+                    <option value="call">مكالمة</option>
+                    <option value="comment">تعليق</option>
+                  </select>
+                </label>
+                <input
+                  ref={activityInputRef}
+                  aria-label="ملاحظة جديدة"
+                  placeholder="اكتب ملاحظة أو تفاصيل المكالمة"
+                  value={recordNote}
+                  onChange={(event) => setRecordNote(event.target.value)}
+                />
+                <button type="button" disabled={!recordNote.trim() || activitySaving} onClick={() => void addRecordActivity()}>
+                  {activitySaving ? 'جارٍ الحفظ…' : recordActivityType === 'call' ? 'تسجيل المكالمة' : recordActivityType === 'comment' ? 'إضافة تعليق' : 'إضافة ملاحظة'}
+                </button>
               </aside>
             </div>
           </div>
         )}
       </Dialog>
+
+      <DropdownMenuPrimitive.Root
+        open={rowContextMenu !== null}
+        onOpenChange={(open) => { if (!open) setRowContextMenu(null) }}
+        dir="ltr"
+      >
+        <DropdownMenuPrimitive.Trigger asChild>
+          <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="airtable-row-context-anchor"
+            style={{
+              left: rowContextMenu?.x ?? -2,
+              top: rowContextMenu?.y ?? -2,
+            }}
+          />
+        </DropdownMenuPrimitive.Trigger>
+        <DropdownMenuPrimitive.Portal>
+          <DropdownMenuPrimitive.Content
+            className="ui-menu-content airtable-row-context-menu"
+            side="bottom"
+            align="start"
+            sideOffset={0}
+            collisionPadding={8}
+            avoidCollisions
+            style={{ direction: 'rtl' }}
+          >
+            {rowContextMenu && <>
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => setExpandedRow(rowContextMenu.row)}>
+                <Maximize2 size={16} strokeWidth={1.75} aria-hidden="true" /><span>توسيع السجل</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Separator className="ui-menu-separator" />
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                const index = rows.findIndex((row) => row.id === rowContextMenu.row.id)
+                void createRowAt(Math.max(0, index))
+              }}>
+                <ListPlus size={16} strokeWidth={1.75} aria-hidden="true" /><span>إدراج سجل قبله</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                const index = rows.findIndex((row) => row.id === rowContextMenu.row.id)
+                void createRowAt(Math.max(0, index) + 1)
+              }}>
+                <ListPlus size={16} strokeWidth={1.75} aria-hidden="true" /><span>إدراج سجل بعده</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                const index = rows.findIndex((row) => row.id === rowContextMenu.row.id)
+                void createRowAt(Math.max(0, index) + 1, rowContextMenu.row)
+              }}>
+                <Copy size={16} strokeWidth={1.75} aria-hidden="true" /><span>تكرار السجل</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Separator className="ui-menu-separator" />
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                setRecordActivityType('comment')
+                setExpandedRow(rowContextMenu.row)
+                focusActivityOnOpenRef.current = true
+              }}>
+                <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" /><span>إضافة تعليق</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                const url = new URL(window.location.href)
+                url.hash = `record=${rowContextMenu.row.id}`
+                void navigator.clipboard.writeText(url.toString()).then(() => setImportError('تم نسخ رابط السجل.'))
+                  .catch(() => setImportError('تعذّر نسخ الرابط إلى الحافظة.'))
+              }}>
+                <Link2 size={16} strokeWidth={1.75} aria-hidden="true" /><span>نسخ رابط السجل</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Item className="ui-menu-item" onSelect={() => {
+                void navigator.clipboard.writeText(rowContextMenu.row.id).then(() => setImportError('تم نسخ معرّف السجل.'))
+                  .catch(() => setImportError('تعذّر نسخ المعرّف إلى الحافظة.'))
+              }}>
+                <Fingerprint size={16} strokeWidth={1.75} aria-hidden="true" /><span>نسخ معرّف السجل</span>
+              </DropdownMenuPrimitive.Item>
+              <DropdownMenuPrimitive.Separator className="ui-menu-separator" />
+              <DropdownMenuPrimitive.Item
+                className="ui-menu-item ui-menu-item-danger"
+                onSelect={() => void deleteContextRow(rowContextMenu.row)}
+              >
+                <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /><span>حذف السجل</span>
+              </DropdownMenuPrimitive.Item>
+            </>}
+          </DropdownMenuPrimitive.Content>
+        </DropdownMenuPrimitive.Portal>
+      </DropdownMenuPrimitive.Root>
     </section>
   )
 }

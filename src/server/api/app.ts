@@ -1103,6 +1103,10 @@ function getRecordEventType(
 function mapOmniError(error: unknown): ApiError {
   const message = error instanceof Error ? error.message : ''
   if (message === 'QUOTA_EXCEEDED') return new ApiError(429, 'QUOTA_EXCEEDED')
+  if (message === 'OMNI_AI_NOT_CONFIGURED') return new ApiError(503, 'OMNI_AI_NOT_CONFIGURED')
+  if (message === 'OMNI_SEARCH_NOT_CONFIGURED' || message === 'OMNI_SEARCH_TOOL_UNAVAILABLE') {
+    return new ApiError(503, message)
+  }
   if (message.includes('INVALID') || message.includes('OMNI_REQUEST')) return new ApiError(400, 'INVALID_REQUEST')
   if (message === 'FORBIDDEN') return new ApiError(403, 'FORBIDDEN')
   console.warn(JSON.stringify({ event: 'omni_plan_failed', code: 'OMNI_PLAN_UNAVAILABLE' }))

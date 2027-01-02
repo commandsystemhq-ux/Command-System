@@ -46,12 +46,11 @@
 .sw-dock { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 0 22px; background: var(--bg); }
 .sw-welcome:not(.started) .sw-dock { position: static; background: none; padding-bottom: 0; }
 .sw-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.sw-pills button, .sw-suggestions button {
+.sw-pills button {
   border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; color: var(--text);
   background: rgba(0, 212, 255, .05); font-size: 13px; transition: .18s ease;
 }
-.sw-pills button:hover, .sw-suggestions button:hover:not(:disabled) { border-color: var(--accent); background: rgba(0, 212, 255, .12); }
-.sw-suggestions button:disabled { opacity: .5; cursor: default; }
+.sw-pills button:hover { border-color: var(--accent); background: rgba(0, 212, 255, .12); }
 .sw-progress { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 12px 0; color: var(--muted); font-size: 14px; }
 .sw-pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
 @keyframes sw-pulse { to { box-shadow: 0 0 0 14px rgba(0, 212, 255, 0); } }
@@ -114,8 +113,6 @@
 .sw-chat-pane { display: flex; flex-direction: column; border-inline-end: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 70%, transparent); }
 .sw-work-pane { padding: 20px 24px 40px; }
 .sw-engineer { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 16px; }
-.sw-suggestions { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
-.sw-suggestions button { flex: 0 0 auto; white-space: nowrap; padding: 6px 12px; font-size: 12px; }
 
 /* ---------- settings ---------- */
 .sw-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(2, 6, 16, .45); }

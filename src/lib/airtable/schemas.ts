@@ -33,6 +33,7 @@ export const airtableRpcOperations = [
   'submit_at_public_form',
   'add_at_base_member',
   'create_at_record_comment',
+  'create_at_record_activity',
   'create_at_snapshot',
   'restore_at_snapshot',
   'run_at_automation',
@@ -40,6 +41,7 @@ export const airtableRpcOperations = [
   'create_at_view_share',
   'create_at_automation',
   'update_at_automation',
+  'create_at_crm_template',
   'list_at_interfaces',
   'create_at_interface',
   'update_at_interface',
@@ -172,6 +174,12 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
     p_base_id: uuid, p_record_id: uuid, p_body: z.string().trim().min(1).max(10000),
     p_mentions: z.array(uuid).optional(),
   }).strict(),
+  create_at_record_activity: z.object({
+    p_base_id: uuid,
+    p_record_id: uuid,
+    p_activity_type: z.enum(['note', 'call']),
+    p_body: z.string().trim().min(1).max(10000),
+  }).strict(),
   create_at_snapshot: z.object({ p_base_id: uuid, p_name: z.string().trim().min(1).max(120) }).strict(),
   restore_at_snapshot: z.object({ p_base_id: uuid, p_snapshot_id: uuid }).strict(),
   run_at_automation: z.object({ p_automation_id: uuid, p_payload: jsonObject.optional() }).strict(),
@@ -196,6 +204,7 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
     p_description: z.string().max(4000).nullable(), p_trigger_config: jsonObject,
     p_steps: z.array(jsonObject).max(100), p_is_enabled: z.boolean(),
   }).strict(),
+  create_at_crm_template: z.object({ p_base_id: uuid, p_batch_id: uuid.optional() }).strict(),
   list_at_interfaces: z.object({ p_base_id: uuid }).strict(),
   create_at_interface: z.object({
     p_base_id: uuid, p_table_id: uuid.nullable(), p_name: z.string().trim().min(1).max(120),
@@ -240,6 +249,17 @@ export const airtableRpcArguments: Record<AirtableRpcOperation, z.ZodType<Record
     p_operations: z.array(omniOperationSchema).min(1).max(100),
   }).strict(),
 }
+
+export const crmTemplateResultSchema = z.object({
+  contactsTableId: uuid,
+  companiesTableId: uuid,
+  dealsTableId: uuid,
+  dealsKanbanViewId: uuid,
+  dealStageFieldId: uuid,
+  dealNameFieldId: uuid,
+  contactLinkFieldId: uuid,
+  companyLinkFieldId: uuid,
+}).strict()
 
 export const airtableSnapshotRequestSchema = z.object({ organizationId: uuid }).strict()
 export const airtableRpcRequestSchema = z.object({

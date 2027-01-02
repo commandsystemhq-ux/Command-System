@@ -28,7 +28,6 @@ export function SimpleWorkspace({ system, FullWorkspace }: {
     return (
       <FullWorkspace
         system={system}
-        onReturnToTrial={() => setFullWorkspace(false)}
       />
     )
   }

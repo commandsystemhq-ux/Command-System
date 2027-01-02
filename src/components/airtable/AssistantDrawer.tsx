@@ -15,7 +15,12 @@ import type { CommandSystem } from '../../lib/app/useCommandSystem'
 const planSchema = z.object({
   operations: z.array(omniOperationSchema),
   explanation: z.string(),
-  mode: z.enum(['live','dry_run']),
+  mode: z.literal('live'),
+  citations: z.array(z.object({
+    title: z.string().max(300),
+    url: z.string().url(),
+    snippet: z.string().max(1200),
+  }).strict()).max(8),
 }).strict()
 const applyResultSchema = z.object({ batchId: z.string().uuid() }).passthrough()
 
@@ -39,6 +44,7 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
   const [input, setInput] = useState('')
   const [plan, setPlan] = useState<z.infer<typeof planSchema> | null>(null)
   const [result, setResult] = useState('')
+  const [citations, setCitations] = useState<z.infer<typeof planSchema>['citations']>([])
   const [undoBatch, setUndoBatch] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -62,6 +68,7 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
     setBusy(true)
     setPlan(null)
     setUndoBatch('')
+    setCitations([])
     try {
       const response = await callP2Api<unknown>('/api/v1/ai/omni', storeContext.accessToken, {
         organizationId: storeContext.organizationId,
@@ -71,6 +78,7 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
       })
       const parsed = planSchema.safeParse(response)
       if (!parsed.success) throw new Error('OMNI_PLAN_INVALID')
+      setCitations(parsed.data.citations)
       if (system.workspace.role === 'viewer' && parsed.data.operations.length > 0) {
         setResult('عذراً، لا تملك صلاحية تعديل هذه القاعدة. يمكنني المساعدة في الأسئلة التي لا تتطلب تغييرات.')
         setInput('')
@@ -84,9 +92,16 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
       }
       setInput('')
     } catch (error) {
-      setResult(error instanceof Error && error.message === 'QUOTA_EXCEEDED'
-        ? 'عذراً، تجاوز الطلب حد الاستخدام المتاح حالياً.'
-        : 'تعذّر إعداد المعاينة. تحقّق من الاتصال والصلاحيات ثم أعد المحاولة.')
+      const message = error instanceof Error ? error.message : ''
+      if (message.includes('OMNI_AI_NOT_CONFIGURED') || message.includes('OMNI_SEARCH_NOT_CONFIGURED')) {
+        setResult('المساعد الذكي / البحث غير مهيأ على الخادم بعد')
+      } else if (message.includes('OMNI_SEARCH_TOOL_UNAVAILABLE')) {
+        setResult('تعذّر تنفيذ البحث عبر الأداة المهيأة. أعد صياغة طلب البحث أو حاول لاحقاً.')
+      } else if (message.includes('QUOTA_EXCEEDED')) {
+        setResult('عذراً، تجاوز الطلب حد الاستخدام المتاح حالياً.')
+      } else {
+        setResult('تعذّر إعداد المعاينة. تحقّق من الاتصال والصلاحيات ثم أعد المحاولة.')
+      }
     } finally {
       setBusy(false)
     }
@@ -140,8 +155,14 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
   return <aside className="airtable-assistant-drawer" aria-label="المساعد الشخصي">
     <header><strong><Sparkles size={16} strokeWidth={1.75} aria-hidden="true" /> Omni</strong><button className="ui-icon-button" type="button" onClick={onClose} aria-label="إغلاق المساعد"><X size={16} strokeWidth={1.75} aria-hidden="true" /></button></header>
     <div className="airtable-assistant-thread" aria-live="polite">
-      <p className="airtable-assistant-message">اطلب إنشاء جدول أو حقول أو عرض. سأعرض خطة التغيير قبل تطبيقها.</p>
+      {!result && !plan && <p className="airtable-assistant-empty">اكتب طلباً أو سؤالاً للبدء.</p>}
       {result && <p className="airtable-assistant-result">{result}</p>}
+      {citations.length > 0 && <ul className="airtable-assistant-citations" aria-label="مصادر البحث">
+        {citations.map((citation) => <li key={citation.url}>
+          <a href={citation.url} target="_blank" rel="noreferrer">{citation.title}</a>
+          {citation.snippet && <p>{citation.snippet}</p>}
+        </li>)}
+      </ul>}
       {plan && <section className="airtable-omni-preview" aria-label="معاينة التغييرات">
         <h3>معاينة قبل التطبيق</h3>
         <ol>{plan.operations.map((operation, index) => <li key={`${operation.type}-${index}`}>{operationLabel(operation)}</li>)}</ol>

@@ -145,16 +145,9 @@ export function classifyEngineerMessage(text: string, pending: PendingQuestion =
   return { kind: 'unknown' }
 }
 
-export const ENGINEER_SUGGESTIONS: readonly string[] = [
-  'ضيف عمود للمدينة',
-  'اعملي فاتورة لأحمد ٣ × ١٥٠ ريال',
-  'ابعت حملة تذكير',
-  'رجّعني لآخر تعديل',
-]
-
 /** Plain-Arabic one-liners for the friendly "what can you do" answer. */
 export const ENGINEER_CAPABILITIES: readonly string[] = [
-  'أضيف أو أشيل عمود في جدول العملاء («ضيف عمود للمدينة»)',
+  'أضيف أو أشيل أعمدة في جدول العملاء',
   'أغيّر مراحل المبيعات أو سياسة الاسترجاع والخصم',
   'أجهّز فاتورة أو عرض سعر جاهز للطباعة',
   'أجهّز حملة رسائل محترمة لمواعيد الراحة وبدون إزعاج',

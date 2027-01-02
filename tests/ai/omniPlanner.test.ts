@@ -1,61 +1,50 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { planOmniRequest } from '../../src/server/ai/omni'
 
-const tableId = '91000000-0000-4000-8000-000000000001'
-const fieldId = '92000000-0000-4000-8000-000000000001'
-const originalApiKey = process.env.AI_API_KEY
-const originalBaseUrl = process.env.AI_BASE_URL
+const originalEnvironment = {
+  aiKey: process.env.AI_API_KEY,
+  aiBaseUrl: process.env.AI_BASE_URL,
+  tavilyKey: process.env.TAVILY_API_KEY,
+  braveKey: process.env.BRAVE_SEARCH_API_KEY,
+  serperKey: process.env.SERPER_API_KEY,
+}
 
 afterEach(() => {
-  if (originalApiKey === undefined) delete process.env.AI_API_KEY
-  else process.env.AI_API_KEY = originalApiKey
-  if (originalBaseUrl === undefined) delete process.env.AI_BASE_URL
-  else process.env.AI_BASE_URL = originalBaseUrl
+  restoreEnvironment('AI_API_KEY', originalEnvironment.aiKey)
+  restoreEnvironment('AI_BASE_URL', originalEnvironment.aiBaseUrl)
+  restoreEnvironment('TAVILY_API_KEY', originalEnvironment.tavilyKey)
+  restoreEnvironment('BRAVE_SEARCH_API_KEY', originalEnvironment.braveKey)
+  restoreEnvironment('SERPER_API_KEY', originalEnvironment.serperKey)
 })
 
-describe('Omni preview planning', () => {
-  it('creates a dry-run table plan only from explicitly named Arabic/English fields', async () => {
+describe('Omni live planning requirements', () => {
+  it('refuses to generate a deterministic plan when the server LLM is not configured', async () => {
     delete process.env.AI_API_KEY
     delete process.env.AI_BASE_URL
-    const arabic = await planOmniRequest({
+    const result = planOmniRequest({
       organizationId: '93000000-0000-4000-8000-000000000001',
       request: 'أنشئ جدول المشاريع مع حقول الاسم والحالة',
       tables: [],
     })
-    expect(arabic.mode).toBe('dry_run')
-    expect(arabic.operations).toEqual([{
-      type: 'table',
-      name: 'المشاريع',
-      fields: [
-        { name: 'الاسم', fieldType: 'single_line_text' },
-        { name: 'الحالة', fieldType: 'single_line_text' },
-      ],
-    }])
+    await expect(result).rejects.toThrow('OMNI_AI_NOT_CONFIGURED')
+  })
 
-    const english = await planOmniRequest({
+  it('requires a configured search provider only for explicit web-search requests', async () => {
+    process.env.AI_API_KEY = 'test-key'
+    process.env.AI_BASE_URL = 'https://ai.example/v1'
+    delete process.env.TAVILY_API_KEY
+    delete process.env.BRAVE_SEARCH_API_KEY
+    delete process.env.SERPER_API_KEY
+    const result = planOmniRequest({
       organizationId: '93000000-0000-4000-8000-000000000001',
-      request: 'Create a table Projects with fields Name, Status',
+      request: 'ابحث لي على الويب عن آخر تحديثات المنتج',
       tables: [],
     })
-    expect(english.operations).toMatchObject([{ type: 'table', name: 'Projects', fields: [{ name: 'Name' }, { name: 'Status' }] }])
-  })
-
-  it('plans a record only for a direct create request with values mapped to existing stable field IDs', async () => {
-    delete process.env.AI_API_KEY
-    delete process.env.AI_BASE_URL
-    const result = await planOmniRequest({
-      organizationId: '93000000-0000-4000-8000-000000000001',
-      request: 'Create a record in Contacts with Name=Amina',
-      tables: [{ id: tableId, name: 'Contacts', fields: [{ id: fieldId, name: 'Name' }] }],
-    })
-    expect(result.operations).toEqual([{
-      type: 'record', tableId, cells: { [fieldId]: 'Amina' }, explicitlyRequested: true,
-    }])
-    const question = await planOmniRequest({
-      organizationId: '93000000-0000-4000-8000-000000000001',
-      request: 'What tables do I have?',
-      tables: [{ id: tableId, name: 'Contacts', fields: [] }],
-    })
-    expect(question.operations).toEqual([])
+    await expect(result).rejects.toThrow('OMNI_SEARCH_NOT_CONFIGURED')
   })
 })
+
+function restoreEnvironment(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key]
+  else process.env[key] = value
+}

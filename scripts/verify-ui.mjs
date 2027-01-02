@@ -63,6 +63,7 @@ async function verifyHeader(page, width) {
   for (const jargon of ['P0', 'P1', 'P2', 'P3', 'P4', 'Sandbox', 'RLS', 'E2B']) {
     assert(!headerText.includes(jargon), `${width}px: developer label ${jargon} is visible`)
   }
+  assert(!headerText.includes('عودة إلى التجربة'), `${width}px: confusing return-to-trial control is still visible`)
   assert((await page.locator('.airtable-tabs button').allTextContents()).join('|') === 'البيانات|الأتمتة|الواجهات|النماذج', `${width}px: tab labels changed`)
 }
 
@@ -85,6 +86,15 @@ async function verifyGrid(page, width) {
     const sidebarBox = toRect(await sidebar.boundingBox())
     const gridBox = toRect(await page.locator('.airtable-grid-wrap').boundingBox())
     assert(Boolean(sidebarBox) && Boolean(gridBox) && !overlaps(sidebarBox, gridBox), `${width}px: views sidebar overlaps the grid`)
+  }
+  const controlHeader = toRect(await page.locator('.airtable-grid-header [role="columnheader"]').first().boundingBox())
+  const firstRow = page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').first()
+  if (await firstRow.count()) {
+    const controlCell = toRect(await firstRow.locator('.airtable-row-controls').boundingBox())
+    assert(Boolean(controlHeader) && Math.abs(controlHeader.right - controlHeader.left - 64) <= 1,
+      `${width}px: unified row-control header is not 64px`)
+    assert(Boolean(controlCell) && Math.abs(controlCell.right - controlCell.left - 64) <= 1,
+      `${width}px: unified row-control cell is not 64px`)
   }
   for (const checkbox of await page.locator('.airtable-grid-row input[type="checkbox"]').all()) {
     const rect = await checkbox.boundingBox()
@@ -271,6 +281,29 @@ try {
   await page.keyboard.press('Control+Shift+z')
   await page.waitForTimeout(400)
   assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Redo did not restore the edited cell value')
+  const contextRow = page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').first()
+  const contextRowBox = toRect(await contextRow.boundingBox())
+  if (contextRowBox) {
+    const contextX = Math.min(page.viewportSize().width - 4, contextRowBox.right - 4)
+    const contextY = Math.min(page.viewportSize().height - 4, contextRowBox.top + 4)
+    await page.mouse.click(contextX, contextY, { button: 'right' })
+    const contextMenu = page.locator('.airtable-row-context-menu')
+    await contextMenu.waitFor({ state: 'visible' })
+    const menuBox = toRect(await contextMenu.boundingBox())
+    assert(Boolean(menuBox) && menuBox.left >= 0 && menuBox.top >= 0
+      && menuBox.right <= page.viewportSize().width && menuBox.bottom <= page.viewportSize().height,
+    `Row context menu escaped viewport bounds: ${JSON.stringify(menuBox)}`)
+    for (const label of ['توسيع السجل', 'إدراج سجل قبله', 'إدراج سجل بعده', 'تكرار السجل', 'إضافة تعليق', 'نسخ رابط السجل', 'نسخ معرّف السجل', 'حذف السجل']) {
+      const item = contextMenu.getByRole('menuitem', { name: label, exact: true })
+      assert(await item.isVisible(), `Row context menu is missing ${label}`)
+      assert(await item.locator('svg').count() === 1, `Row context action ${label} is missing its Lucide icon`)
+    }
+    assert(await contextMenu.getByRole('separator').count() === 3, 'Row context menu should contain three group separators')
+    assert((await contextMenu.getByRole('menuitem', { name: 'حذف السجل', exact: true }).getAttribute('class'))?.includes('danger'),
+      'Delete row action is not styled as destructive')
+    await capture(page, 'level1-row-context-menu.png')
+    await page.keyboard.press('Escape')
+  }
   await page.locator('.airtable-grid-header').getByRole('button', { name: /قائمة الحقل/ }).nth(1).click()
   await capture(page, 'step3-column-menu.png')
   await page.getByRole('menuitem', { name: 'تعديل الحقل' }).click()
@@ -313,11 +346,50 @@ try {
   await page.getByRole('button', { name: 'إنشاء', exact: true }).click()
   await page.waitForTimeout(300)
   assert(await page.locator('.airtable-automation-layout').isVisible(), 'Automation builder is not visible')
+  const automationRows = page.locator('.airtable-automation-row')
+  assert(await page.locator('.switch.on').count() === 0, 'An automation without server activation was shown active')
+  assert(await page.getByText('اجتاز الاختبار', { exact: true }).count() === 0,
+    'Automation reported success without a persisted run result')
+  if (await automationRows.count()) {
+    assert(await automationRows.locator('.airtable-not-configured').count() === await automationRows.count(),
+      'Unconfigured automation was not clearly labeled')
+  }
+  await page.getByRole('tab', { name: 'التكاملات', exact: true }).click()
+  assert(await page.getByText('غير متصل / غير مهيأ', { exact: true }).count() === 5,
+    'Unconfigured integrations must not appear connected')
 
   await page.getByRole('tab', { name: 'البيانات', exact: true }).click()
   await page.locator('.airtable-grid').waitFor()
   await page.getByRole('button', { name: 'المساعد', exact: true }).click()
-  await page.locator('.airtable-assistant-drawer').waitFor()
+  const assistantDrawer = page.locator('.airtable-assistant-drawer')
+  await assistantDrawer.waitFor()
+  const assistantHeader = assistantDrawer.locator(':scope > header')
+  const headerBox = toRect(await assistantHeader.boundingBox())
+  const closeBox = toRect(await assistantDrawer.getByRole('button', { name: 'إغلاق المساعد' }).boundingBox())
+  const composer = assistantDrawer.locator('.airtable-assistant-composer')
+  const input = composer.getByLabel('طلب إلى Omni')
+  const send = composer.getByRole('button', { name: 'إنشاء معاينة' })
+  const sendBox = toRect(await send.boundingBox())
+  const sendIconBox = toRect(await send.locator('svg').boundingBox())
+  assert(Boolean(headerBox) && Math.abs(headerBox.bottom - headerBox.top - 48) <= 1, 'Assistant drawer header is not 48px high')
+  assert(Boolean(closeBox) && closeBox.right - closeBox.left === 28 && closeBox.bottom - closeBox.top === 28,
+    'Assistant close button is not a 28px square')
+  assert(Boolean(sendBox) && sendBox.right - sendBox.left === 32 && sendBox.bottom - sendBox.top === 32,
+    'Assistant send button is not a 32px square')
+  if (sendBox && sendIconBox) {
+    assert(Math.abs((sendBox.left + sendBox.right) / 2 - (sendIconBox.left + sendIconBox.right) / 2) <= 1
+      && Math.abs((sendBox.top + sendBox.bottom) / 2 - (sendIconBox.top + sendIconBox.bottom) / 2) <= 1,
+    'Assistant send icon is not centered')
+  }
+  const composerStyle = await input.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    radius: getComputedStyle(element).borderRadius,
+  }))
+  assert(composerStyle.height === 40 && composerStyle.radius === '8px', 'Assistant composer is not a 40px, 8px-radius input')
+  const assistantText = await assistantDrawer.innerText()
+  for (const canned of ['ضيف عمود للمدينة', 'اعملي فاتورة', 'ابعت حملة تذكير', 'رجّعني لآخر تعديل']) {
+    assert(!assistantText.includes(canned), `Assistant contains a canned prompt: ${canned}`)
+  }
   await capture(page, 'step3-assistant.png')
   await page.getByRole('button', { name: 'إغلاق المساعد' }).click()
   await page.getByRole('button', { name: 'مشاركة', exact: true }).click()
@@ -338,12 +410,20 @@ try {
   const recordRow = page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').first()
   await recordRow.hover()
   await recordRow.getByRole('button', { name: 'فتح السجل 1', exact: true }).click()
-  await page.getByRole('dialog', { name: 'تفاصيل السجل' }).waitFor()
+  const recordDialog = page.getByRole('dialog', { name: 'تفاصيل السجل' })
+  await recordDialog.waitFor()
+  const recordPanel = toRect(await recordDialog.boundingBox())
+  assert(Boolean(recordPanel) && recordPanel.right - recordPanel.left <= 560,
+    'Record details did not open as a split side panel')
+  assert(await recordDialog.locator('.airtable-record-fields').count() === 1
+    && await recordDialog.locator('.airtable-record-activity').count() === 1,
+  'Split record panel must show fields and activity timeline side by side')
   await capture(page, 'step3-record-details.png')
   await page.getByLabel('ملاحظة جديدة').fill('@أحمد متابعة')
   await page.getByRole('button', { name: 'إضافة ملاحظة', exact: true }).click()
   await page.waitForTimeout(300)
   assert(await page.getByRole('dialog', { name: 'تفاصيل السجل' }).isVisible(), 'Expanded record comments panel is not visible')
+  assert(await page.getByText('@أحمد متابعة', { exact: true }).count() === 1, 'Record activity did not show the persisted note')
   await page.getByRole('dialog', { name: 'تفاصيل السجل' }).getByRole('button', { name: 'إغلاق', exact: true }).click()
 
   for (const mode of ['dark', 'light']) {
@@ -373,6 +453,12 @@ try {
   await page.locator('.airtable-grid').waitFor()
   assert(await page.getByRole('textbox', { name: 'الاسم 1' }).inputValue() === 'اختبار حفظ', 'Record value did not persist across reload')
   assert(await page.getByRole('textbox', { name: 'الهاتف 1' }).inputValue() === '+966 55 100 2001', 'Phone value did not persist across reload')
+  const reloadedRecord = page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').first()
+  await reloadedRecord.hover()
+  await reloadedRecord.getByRole('button', { name: 'فتح السجل 1', exact: true }).click()
+  await page.getByRole('dialog', { name: 'تفاصيل السجل' }).waitFor()
+  assert(await page.getByText('@أحمد متابعة', { exact: true }).count() === 1, 'Record activity note did not persist across reload')
+  await page.getByRole('dialog', { name: 'تفاصيل السجل' }).getByRole('button', { name: 'إغلاق', exact: true }).click()
   const reloadedFilterButtons = await page.getByRole('button', { name: /فلتر/ }).allTextContents()
   assert(reloadedFilterButtons.some((text) => text.includes('1')),
     `Saved filter did not persist across reload: buttons=${JSON.stringify(reloadedFilterButtons)}; storage=${await page.evaluate((key) => key ? localStorage.getItem(key) : null, viewStorageKey)}`)
@@ -409,6 +495,112 @@ try {
   await page.waitForTimeout(100)
   assert((await page.locator('.airtable-interface-sidebar nav').innerText()).includes('منشورة'), 'Published interface status is not visible in the interface list')
 
+  const workspaceContext = await browser.newContext({
+    viewport: { width: 1920, height: 1080 },
+    storageState: await page.context().storageState(),
+  })
+  await page.close()
+  page = await workspaceContext.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`) })
+  page.on('pageerror', (error) => browserErrors.push(`pageerror: ${error.message}`))
+  await page.goto(baseUrl, { waitUntil: 'networkidle' })
+  const reopenWorkspace = page.getByRole('button', { name: 'فتح لوحة البيانات الكاملة', exact: true })
+  if (await reopenWorkspace.isVisible().catch(() => false)) await reopenWorkspace.click()
+  if (await page.locator('.airtable-blank-choice').isVisible().catch(() => false)) await page.locator('.airtable-blank-choice').click()
+  await page.locator('.airtable-grid').waitFor()
+
+  await page.getByRole('tab', { name: 'البيانات', exact: true }).click()
+  await page.getByRole('button', { name: 'إضافة جدول', exact: true }).click()
+  await page.getByRole('button', { name: /قالب جهات الاتصال والشركات والصفقات/ }).click()
+  const dealsTableTab = page.locator('.airtable-table-tab button').filter({ hasText: 'الصفقات' })
+  await dealsTableTab.waitFor()
+  await dealsTableTab.click()
+  await page.locator('.airtable-views-panel').getByRole('button', { name: 'جدول', exact: true }).click()
+  await page.locator('.airtable-grid-header').waitFor()
+  for (const field of ['الاسم', 'القيمة', 'المرحلة', 'النشاط التالي', 'المسؤول']) {
+    assert(await page.getByRole('columnheader', { name: new RegExp(field) }).count() === 1, `CRM deals table is missing ${field}`)
+  }
+  assert(await page.locator('.airtable-grid-row[role="row"]:not(.airtable-grid-header)').count() === 0,
+    'CRM template must start with no sample deal records')
+  await page.locator('.airtable-views-panel').getByRole('button', { name: 'اليوم', exact: true }).click()
+  await page.locator('.airtable-today-dashboard').waitFor()
+  for (const card of await page.locator('.airtable-today-card').all()) {
+    assert(await card.locator('header output').innerText() === '0', 'Empty Today dashboard should display a real zero count')
+  }
+  assert(await page.getByText('لا توجد متابعات متأخرة', { exact: true }).isVisible(),
+    'Empty Today dashboard did not explain the zero overdue count')
+  assert(await page.getByText('لا توجد صفقات بعد', { exact: true }).isVisible(),
+    'Empty Today dashboard did not explain the zero deal count')
+  assert(await page.getByText('لا توجد جهات اتصال جديدة اليوم', { exact: true }).isVisible(),
+    'Empty Today dashboard did not explain the zero new-contact count')
+  for (const mode of ['dark', 'light']) {
+    const lightThemeButton = page.locator('button[title="الوضع الفاتح"]')
+    const darkThemeButton = page.locator('button[title="الوضع الداكن"]')
+    if (mode === 'light' && await lightThemeButton.count()) await lightThemeButton.click()
+    if (mode === 'dark' && await darkThemeButton.count()) await darkThemeButton.click()
+    for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+      await page.setViewportSize({ width, height })
+      await capture(page, `crm-today-empty-${mode}-${width}x${height}.png`)
+    }
+  }
+  await page.locator('.airtable-views-panel').getByRole('button', { name: 'جدول', exact: true }).click()
+  await page.locator('.airtable-add-row button').click()
+  const overdueDate = await page.evaluate(() => {
+    const date = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+    return date.toISOString().slice(0, 16)
+  })
+  await page.getByRole('textbox', { name: 'الاسم 1' }).fill('صفقة تحقق')
+  await page.getByLabel('القيمة 1').fill('2500')
+  await page.getByLabel('النشاط التالي 1').fill(overdueDate)
+  await page.getByLabel('المسؤول 1').fill('فريق الاختبار')
+  await page.getByLabel('المرحلة 1').selectOption({ label: 'جديدة' })
+  await page.waitForTimeout(500)
+  await page.locator('.airtable-views-panel').getByRole('button', { name: 'كانبان', exact: true }).click()
+  const kanbanCard = page.getByRole('button', { name: /صفقة تحقق/ })
+  await kanbanCard.waitFor()
+  assert((await kanbanCard.innerText()).includes('2,500'), 'Deals Kanban card did not show the live record value')
+  assert((await kanbanCard.innerText()).includes('فريق الاختبار'), 'Deals Kanban card did not show the live record owner')
+  await kanbanCard.dragTo(page.locator('.airtable-kanban > section').nth(1))
+  await page.getByRole('button', { name: /صفقة تحقق/ }).getByText('مؤهلة', { exact: true }).waitFor()
+  await capture(page, 'crm-deals-kanban.png')
+
+  await page.locator('.airtable-table-tab button').filter({ hasText: 'جهات الاتصال' }).click()
+  await page.waitForFunction(() => document.querySelector('.airtable-table-tab button.active')?.textContent?.trim() === 'جهات الاتصال')
+  await page.locator('.airtable-add-row button').click()
+  await page.getByRole('textbox', { name: 'الاسم 1' }).fill('جهة اتصال تحقق')
+  await page.waitForTimeout(400)
+  await page.locator('.airtable-views-panel').getByRole('button', { name: 'اليوم', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.airtable-views-panel button.active')?.textContent?.trim() === 'اليوم')
+  await page.locator('.airtable-today-dashboard').waitFor()
+  assert(await page.locator('.airtable-today-card').nth(0).locator('output').innerText() === '1',
+    'Today dashboard did not count the real overdue deal')
+  assert(await page.locator('.airtable-today-card').nth(1).getByText('مؤهلة', { exact: true }).count() === 1,
+    'Today dashboard did not group the deal under its live stage')
+  assert(await page.locator('.airtable-today-card').nth(2).locator('output').innerText() === '1',
+    'Today dashboard did not count the real contact created today')
+  await page.reload({ waitUntil: 'networkidle' })
+  const fullWorkspaceAfterTodayReload = page.getByRole('button', { name: 'فتح لوحة البيانات الكاملة', exact: true })
+  if (await fullWorkspaceAfterTodayReload.isVisible().catch(() => false)) await fullWorkspaceAfterTodayReload.click()
+  await page.locator('.airtable-today-dashboard').waitFor()
+  assert(await page.locator('.airtable-today-card').nth(0).locator('output').innerText() === '1',
+    'Today dashboard overdue count did not persist across reload')
+  assert(await page.locator('.airtable-today-card').nth(1).getByText('مؤهلة', { exact: true }).count() === 1,
+    'Deals Kanban stage change did not persist across reload')
+  assert(await page.locator('.airtable-today-card').nth(2).locator('output').innerText() === '1',
+    'Today dashboard new-contact count did not persist across reload')
+  for (const mode of ['dark', 'light']) {
+    const lightThemeButton = page.locator('button[title="الوضع الفاتح"]')
+    const darkThemeButton = page.locator('button[title="الوضع الداكن"]')
+    if (mode === 'light' && await lightThemeButton.count()) await lightThemeButton.click()
+    if (mode === 'dark' && await darkThemeButton.count()) await darkThemeButton.click()
+    for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+      await page.setViewportSize({ width, height })
+      await capture(page, `crm-today-${mode}-${width}x${height}.png`)
+    }
+  }
+
   await page.goto(`${baseUrl}/#/admin`, { waitUntil: 'networkidle' })
   await page.getByText('العودة للتطبيق').waitFor({ state: 'visible' })
   for (const error of browserErrors) failures.push(error)
@@ -417,7 +609,7 @@ try {
     for (const failure of failures) console.error(`- ${failure}`)
     process.exitCode = 1
   } else {
-    console.log('UI verification passed: workspace retry diagnostics, empty base, table/field/record creation, interface dashboard/kanban publish states, reload persistence, RTL header, dark/light 1366/1920 layouts, and admin route.')
+    console.log('UI verification passed: workspace setup, row context menu, persisted activity, empty CRM template, live Deals Kanban drag/reload, real Today metrics/reload, interface dashboard/kanban publishing, RTL layouts, and admin route.')
     console.log(`Screenshots: ${output}`)
   }
 } catch (error) {

@@ -142,13 +142,15 @@
 .airtable-automation-row:last-child { border-bottom:0; }
 .airtable-automation-row span { display:flex; flex-direction:column; gap:3px; }
 .airtable-automation-row strong { font-size:13px; }.airtable-automation-row small { color:var(--at-muted); }
+.airtable-not-configured { color:var(--at-muted); font-size:12px; }
 .switch { width:34px; height:20px; border-radius:20px; background:var(--at-line); position:relative; }
 .switch::after { content:''; position:absolute; width:14px; height:14px; border-radius:50%; background:var(--at-muted); top:3px; inset-inline-start:3px; }
 .switch.on { background:var(--at-accent-soft); }.switch.on::after { inset-inline-start:17px; background:var(--at-accent); }
 .airtable-integration-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .airtable-integration { min-height:72px; display:flex; align-items:center; justify-content:space-between; border:1px solid var(--at-line); border-radius:9px; padding:10px; }
 .airtable-integration span { display:flex; align-items:center; gap:7px; font-size:12px; }.status-dot { width:7px;height:7px;border-radius:50%;background:var(--at-accent); }
-.airtable-integration button { height:28px; border:1px solid var(--at-line); border-radius:7px; background:transparent; font-size: 12px; }
+.airtable-integration .status-dot { background:var(--at-muted); }
+.airtable-flow-actions button:disabled { color:var(--at-muted); cursor:not-allowed; }
 
 .airtable-interface-switcher { display:flex; width:max-content; gap:3px; margin-bottom:14px; border:1px solid var(--at-line); border-radius:9px; padding:3px; background:var(--at-card); }
 .airtable-interface-switcher button { border:0; border-radius:7px; background:transparent; color:var(--at-muted); padding:7px 13px; font-size:12px; }
@@ -565,18 +567,6 @@
   align-self: center;
   accent-color: var(--at-accent);
 }
-.airtable-grid-row { grid-template-columns: 42px 34px 42px repeat(8, 150px) 42px; }
-.airtable-row-number, .airtable-row-checkbox, .airtable-expand {
-  position: sticky;
-  z-index: 1;
-  background: var(--at-surface);
-}
-.airtable-grid-row > :nth-child(1), .airtable-grid-header > :nth-child(1) { inset-inline-start: 0; }
-.airtable-grid-row > :nth-child(2), .airtable-grid-header > :nth-child(2) { inset-inline-start: 42px; }
-.airtable-grid-row > :nth-child(3), .airtable-grid-header > :nth-child(3) { inset-inline-start: 76px; }
-.airtable-grid-header > :nth-child(-n+3) { position: sticky; z-index: 3; background: var(--at-surface); }
-.airtable-row-actions { position: relative; display: grid; place-items: center; }
-.airtable-row-actions .field-menu { top: 26px; inset-inline-end: 0; inset-inline-start: auto; }
 .airtable-column-resize { position: absolute; z-index: 5; top: 0; bottom: 0; inset-inline-end: 0; width: 5px; border: 0; background: transparent; cursor: col-resize; padding: 0; }
 .airtable-column-resize:hover { background: var(--at-accent); }
 .airtable-inline-select { max-width: calc(100% - 8px); border: 0; border-radius: 6px; background: var(--at-accent-soft); color: var(--at-text); padding: 3px 8px; font-size: 12px; }
@@ -1414,7 +1404,7 @@
   stroke-width: 1.75;
 }
 
-.airtable-app :is(.airtable-row-controls, .airtable-row-actions, .airtable-table-menu, .airtable-field-type-option, .airtable-grid-header) svg {
+.airtable-app :is(.airtable-row-controls, .airtable-table-menu, .airtable-field-type-option, .airtable-grid-header) svg {
   width: 14px;
   height: 14px;
   flex-basis: 14px;
@@ -1640,7 +1630,7 @@
   min-height: 36px;
   flex: 0 0 36px;
   border: 0;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 0;
   background: var(--bg);
 }
 
@@ -1944,7 +1934,7 @@
 
 .airtable-grid-header > :nth-child(2) {
   position: sticky;
-  inset-inline-start: 40px;
+  inset-inline-start: 64px;
   z-index: 7;
   background: var(--surface);
 }
@@ -2001,7 +1991,7 @@
 
 .airtable-grid-row:not(.airtable-grid-header) > :nth-child(2) {
   position: sticky;
-  inset-inline-start: 40px;
+  inset-inline-start: 64px;
   z-index: 4;
   background: var(--bg);
 }
@@ -2017,14 +2007,48 @@
 }
 
 .airtable-row-controls {
-  width: 40px;
-  min-width: 40px;
+  width: 64px;
+  min-width: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
   overflow: hidden;
   border-inline-end: 1px solid var(--line-soft);
+}
+
+.airtable-row-context-anchor {
+  position: fixed !important;
+  width: 1px !important;
+  min-width: 1px !important;
+  height: 1px !important;
+  min-height: 1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.airtable-row-context-menu {
+  z-index: 120;
+  min-width: 224px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+
+.airtable-row-context-menu .ui-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.airtable-row-context-menu .ui-menu-item-danger {
+  color: #f87171;
+}
+
+.airtable-row-context-menu .ui-menu-item-danger[data-highlighted] {
+  background: rgba(248, 113, 113, .10);
+  color: #f87171;
 }
 
 .airtable-row-number {
@@ -2046,6 +2070,219 @@
   border-radius: 4px;
   background: transparent;
   color: var(--muted);
+}
+
+.airtable-record-layout {
+  min-height: 0;
+  grid-template-columns: minmax(0, 1.25fr) minmax(200px, .75fr);
+}
+
+.airtable-record-fields,
+.airtable-record-activity {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.airtable-record-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.airtable-record-activity-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.airtable-record-activity-item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 8px;
+}
+
+.airtable-record-activity-item > strong {
+  color: var(--text);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-record-activity-item > p {
+  margin: 4px 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.airtable-record-activity-item > time {
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-record-activity-type {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-record-activity-type > select {
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  padding-inline: 8px;
+}
+
+.airtable-record-activity > input {
+  flex: 0 0 36px;
+}
+
+.airtable-record-activity > button {
+  align-self: flex-start;
+  min-height: 32px;
+}
+
+.airtable-today-dashboard {
+  width: 100%;
+  min-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  background: var(--bg);
+}
+
+.airtable-today-dashboard > header {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 14px;
+}
+
+.airtable-today-dashboard > header h2,
+.airtable-today-dashboard > header p {
+  margin: 0;
+}
+
+.airtable-today-dashboard > header h2 {
+  font-size: var(--ui-font-14);
+  font-weight: 600;
+}
+
+.airtable-today-dashboard > header p {
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-today-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.airtable-today-card {
+  min-width: 0;
+  min-height: 220px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  padding: 12px;
+}
+
+.airtable-today-card > header {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 10px;
+}
+
+.airtable-today-card h3 {
+  margin: 0;
+  font-size: var(--ui-font-13);
+  font-weight: 600;
+}
+
+.airtable-today-card > header > output {
+  color: var(--text);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.airtable-today-card > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.airtable-today-card > ul > li,
+.airtable-today-unassigned {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-block-end: 1px solid var(--line-soft);
+  padding-block: 5px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-today-card > ul > li > time {
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.airtable-today-card > ul > li > output,
+.airtable-today-unassigned > output {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.airtable-today-unassigned {
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .airtable-today-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1280px) and (min-width: 621px) {
+  .airtable-record-layout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(190px, .9fr);
+  }
+
+  .airtable-record-layout aside {
+    display: flex;
+  }
+}
+
+@media (max-width: 620px) {
+  .airtable-record-layout {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .airtable-record-layout aside {
+    display: flex;
+    min-height: 260px;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+  }
 }
 
 .airtable-grid-row.airtable-add-row {
@@ -2572,12 +2809,54 @@
 .airtable-assistant-composer .airtable-assistant-send {
   width: 32px;
   min-width: 32px;
+  max-width: 32px;
   height: 32px;
   flex-basis: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 6px;
   background: var(--accent);
   color: var(--ui-color-on-accent);
+  padding: 0;
+}
+
+.airtable-assistant-send svg {
+  display: block;
+  flex: 0 0 16px;
+  margin: 0;
+}
+
+.airtable-assistant-empty {
+  margin: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.airtable-assistant-citations {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.airtable-assistant-citations li {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 8px;
+}
+
+.airtable-assistant-citations a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.airtable-assistant-citations p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
 }
 
 .airtable-ltr,
