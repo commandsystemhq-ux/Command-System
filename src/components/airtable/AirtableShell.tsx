@@ -92,14 +92,14 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
     }
   })
   const [bases, setBases] = useState<Base[]>(() => {
-    if (typeof window === 'undefined') return [{ id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#00d4ff', icon: 'grid' }]
+    if (typeof window === 'undefined') return [{ id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#14D3FF', icon: 'grid' }]
     try {
       const saved = window.localStorage.getItem('command-system:airtable:bases:v1')
       if (saved) return JSON.parse(saved) as Base[]
       const name = window.localStorage.getItem('command-system:airtable-base') ?? 'اسم الشركة'
-      return [{ id: 'base-default', name, workspaceId: 'workspace-default', color: '#00d4ff', icon: 'grid' }]
+      return [{ id: 'base-default', name, workspaceId: 'workspace-default', color: '#14D3FF', icon: 'grid' }]
     } catch {
-      return [{ id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#00d4ff', icon: 'grid' }]
+      return [{ id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#14D3FF', icon: 'grid' }]
     }
   })
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => bases.find((base) => base.id === activeBaseId)?.workspaceId ?? 'workspace-default')
@@ -158,7 +158,7 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
     offline: system.previewMode,
   }), [system.previewMode, system.workspace.accessToken, system.workspace.organizationId])
   const activeBase = bases.find((base) => base.id === activeBaseId) ?? bases[0] ?? {
-    id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#00d4ff', icon: 'grid',
+    id: 'base-default', name: 'اسم الشركة', workspaceId: 'workspace-default', color: '#14D3FF', icon: 'grid',
   }
 
   useEffect(() => {
@@ -192,7 +192,7 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
           id: rowText(row, 'id', ''),
           name: rowText(row, 'name', 'قاعدة جديدة'),
           workspaceId: rowText(row, 'workspace_id', ''),
-          color: rowText(row, 'color', '#00d4ff'),
+          color: rowText(row, 'color', '#14D3FF'),
           icon: rowText(row, 'icon', 'grid'),
         }))
         const preferredBaseId = window.localStorage.getItem('command-system:airtable:active-base:v1')
@@ -307,7 +307,7 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
         p_workspace_id: workspaceId,
         p_name: name,
       })
-      const base: Base = { id: baseId, name, workspaceId, color: '#00d4ff', icon: 'grid' }
+      const base: Base = { id: baseId, name, workspaceId, color: '#14D3FF', icon: 'grid' }
       setBases((current) => [...current, base])
       setActiveBaseId(base.id)
       setBaseName(base.name)
@@ -317,7 +317,7 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
         ...current,
         bases: [...current.bases, {
           id: baseId, organization_id: storeContext.organizationId ?? 'offline',
-          workspace_id: workspaceId, name, icon: 'grid', color: '#00d4ff',
+          workspace_id: workspaceId, name, icon: 'grid', color: '#14D3FF',
           default_currency: 'SAR', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         }],
       } : current)
@@ -400,7 +400,7 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
       if (!parsed || typeof parsed !== 'object' || !('tables' in parsed) || !Array.isArray(parsed.tables)) throw new Error('Invalid base archive')
       const archive = parsed as { base?: { name?: string }; tables: Array<{ name?: string; fields?: unknown; rows?: unknown[] }> }
       if (!archive.tables.every((table) => typeof table.name === 'string' && Array.isArray(table.rows))) throw new Error('Invalid table data')
-      const base: Base = { id: `base-${Date.now()}`, name: archive.base?.name ?? file.name.replace(/\.json$/i, ''), workspaceId: activeWorkspaceId, color: '#00d4ff', icon: 'grid' }
+      const base: Base = { id: `base-${Date.now()}`, name: archive.base?.name ?? file.name.replace(/\.json$/i, ''), workspaceId: activeWorkspaceId, color: '#14D3FF', icon: 'grid' }
       const importedTables = archive.tables.map((table) => table.name as string)
       for (const table of archive.tables) {
         window.localStorage.setItem(baseGridKey(base.id, table.name as string), JSON.stringify({ rowsByTable: { [table.name as string]: table.rows } }))
@@ -476,7 +476,8 @@ export function AirtableShell({ system, onReturnToTrial }: AirtableShellProps) {
     <main className={dark ? 'airtable-app dark' : 'airtable-app'}>
       <header className="airtable-topbar">
         <div className="airtable-brand">
-          <button type="button" className="airtable-logo" aria-label="فتح مساحات العمل والقواعد" onClick={() => setBaseHomeOpen(true)}><Database size={17} /></button>
+          <button type="button" className="airtable-logo" aria-label="فتح مساحات العمل والقواعد" onClick={() => setBaseHomeOpen(true)}><Database size={16} strokeWidth={1.75} aria-hidden="true" /></button>
+          <span className="airtable-product-name">Command System</span>
           {editingBase ? (
             <input
               className="airtable-base-name-input"

@@ -1,27 +1,37 @@
 .airtable-app {
-  --at-bg: #050b18;
-  --at-surface: #081126;
-  --at-card: #0d1730;
-  --at-text: #e8f1fb;
-  --at-muted: #8ea0bc;
-  --at-line: rgba(154, 177, 209, .13);
-  --at-accent: #00d4ff;
+  --at-bg: var(--bg);
+  --at-surface: var(--surface);
+  --at-card: var(--card);
+  --at-raised: var(--card);
+  --at-text: var(--text);
+  --at-muted: var(--muted);
+  --at-line: var(--line);
+  --at-accent: var(--accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
   direction: rtl;
   height: 100dvh;
   min-height: 100vh;
   overflow: hidden;
   color: var(--at-text);
   background: var(--at-bg);
-  font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-13);
+  font-weight: 400;
+  line-height: 1.5;
 }
 .airtable-app:not(.dark) {
-  --at-bg: #f7f9fc;
-  --at-surface: #ffffff;
-  --at-card: #ffffff;
-  --at-text: #17233a;
-  --at-muted: #6b7a91;
-  --at-line: rgba(23, 35, 58, .11);
-  --at-accent: #00aeca;
+  --at-bg: var(--bg);
+  --at-surface: var(--surface);
+  --at-card: var(--card);
+  --at-raised: var(--card);
+  --at-text: var(--text);
+  --at-muted: var(--muted);
+  --at-line: var(--line);
+  --at-accent: var(--accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
+  color-scheme: light;
 }
 .airtable-app button, .airtable-app input, .airtable-app select, .airtable-app textarea {
   font: inherit;
@@ -40,7 +50,7 @@
 .airtable-brand, .airtable-top-actions { display:flex; align-items:center; gap:7px; }
 .airtable-top-actions { justify-self:end; }
 .airtable-logo {
-  width: 28px; height:28px; border:0; border-radius:8px; background:var(--at-accent); color:#04101e; font-weight:800;
+  width: 28px; height:28px; border:0; border-radius:8px; background:var(--at-accent); color:var(--ui-color-on-accent); font-weight: 600;
 }
 .airtable-base-name { display:inline-flex; align-items:center; gap:4px; min-width:0; border:0; background:transparent; padding:6px 7px; font-size:13px; white-space:nowrap; }
 .airtable-base-name-label { min-width:0; overflow:hidden; color:var(--at-text); text-overflow:ellipsis; white-space:nowrap; }
@@ -51,26 +61,26 @@
   padding:0 15px; font-size:13px;
 }
 .airtable-tabs button.active { color:var(--at-text); border-bottom-color:var(--at-accent); }
-.airtable-save { color:var(--at-muted); font-size:11px; white-space:nowrap; }
+.airtable-save { color:var(--at-muted); font-size: 12px; white-space:nowrap; }
 .airtable-icon, .airtable-assistant, .airtable-share {
   min-height:32px; border:0; border-radius:8px; background:transparent; padding:0 8px;
 }
 .airtable-icon { color:var(--at-muted); font-size:16px; }
-.airtable-storage-error { display:grid; flex:0 0 auto; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:12px; margin:0; border-block:1px solid rgba(255,154,119,.2); background:rgba(255,112,77,.055); color:#ffb49a; padding:7px 14px; font-size:12px; }
+.airtable-storage-error { display:grid; flex:0 0 auto; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:12px; margin:0; border-block:1px solid var(--at-accent-line); background:var(--at-accent-soft); color:var(--at-accent); padding:7px 14px; font-size:12px; }
 .airtable-storage-error button { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; gap:6px; min-height:30px; border:1px solid currentColor; border-radius:7px; background:transparent; color:inherit; padding:0 9px; }
 .airtable-storage-error button:disabled { cursor:wait; opacity:.65; }
-.airtable-storage-error details { flex:0 0 auto; font-size:10px; }
+.airtable-storage-error details { flex:0 0 auto; font-size: 12px; }
 .airtable-storage-error summary { cursor:pointer; }
-.airtable-storage-error code { direction:ltr; unicode-bidi:isolate; font-size:10px; overflow-wrap:anywhere; }
-.airtable-import-error { min-height:32px; display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0; border-bottom:1px solid rgba(255,154,119,.2); background:rgba(255,112,77,.055); color:#ffb49a; padding:4px 12px; font-size:var(--ui-font-12); line-height:1.4; }
+.airtable-storage-error code { direction:ltr; unicode-bidi:isolate; font-size: 12px; overflow-wrap:anywhere; }
+.airtable-import-error { min-height:32px; display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0; border-bottom:1px solid var(--at-accent-line); background:var(--at-accent-soft); color:var(--at-accent); padding:4px 12px; font-size:var(--ui-font-12); line-height:1.4; }
 .airtable-import-error button { width:28px; height:28px; flex:0 0 28px; display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:6px; background:transparent; color:inherit; }
-.airtable-import-error button:hover { background:rgba(255,154,119,.1); }
+.airtable-import-error button:hover { background:var(--at-accent-soft); }
 .airtable-empty-table [role="status"],.airtable-empty-table [role="alert"] { margin:0; max-width:420px; font-size:12px; line-height:1.6; }
 .airtable-empty-table [role="status"] { color:var(--at-muted); }
-.airtable-empty-table [role="alert"] { color:#ffb49a; }
+.airtable-empty-table [role="alert"] { color:var(--at-accent); }
 .airtable-empty-table button:disabled { cursor:not-allowed; opacity:.5; }
-.airtable-empty-table .airtable-primary:disabled { border:1px solid #53647d; background:#25334b; color:#d5dfed; opacity:1; }
-.airtable-app:not(.dark) .airtable-empty-table .airtable-primary:disabled { border-color:#c5cfdd; background:#e8edf4; color:#4b5a70; }
+.airtable-empty-table .airtable-primary:disabled { border:1px solid var(--at-line); background:var(--at-card); color:var(--at-muted); opacity:1; }
+.airtable-app:not(.dark) .airtable-empty-table .airtable-primary:disabled { border-color:var(--at-line); background:var(--at-card); color:var(--at-muted); }
 @media (max-width:620px) {
   .airtable-storage-error { grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; padding:8px; }
   .airtable-storage-error > span { grid-column:1/-1; }
@@ -79,98 +89,98 @@
 }
 .airtable-icon:disabled { opacity:.38; }
 .airtable-assistant { border:1px solid var(--at-line); font-size:12px; }
-.airtable-assistant.active { border-color:rgba(0,212,255,.38); background:rgba(0,212,255,.08); }
-.airtable-share { background:var(--at-accent); color:#04101e; font-weight:700; padding:0 12px; }
+.airtable-assistant.active { border-color:var(--at-accent-soft); background:var(--at-accent-soft); }
+.airtable-share { background:var(--at-accent); color:var(--ui-color-on-accent); font-weight: 600; padding:0 12px; }
 .airtable-body { height:calc(100dvh - 54px); overflow:hidden; }
 
 .airtable-table-tabs { height:40px; display:flex; align-items:center; border-bottom:1px solid var(--at-line); background:var(--at-surface); }
-.airtable-table-list { display:flex; align-items:center; height:100%; overflow-x:auto; padding-right:8px; }
+.airtable-table-list { display:flex; align-items:center; height:100%; overflow-x:auto; padding-inline-start:8px; }
 .airtable-table-list button { height:100%; white-space:nowrap; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--at-muted); padding:0 12px; font-size:12px; }
 .airtable-table-list button.active { color:var(--at-text); border-bottom-color:var(--at-accent); }
 .airtable-table-list .airtable-add-table { color:var(--at-muted); }
 .airtable-file-input { display:none; }
-.airtable-import-link { border-left:1px solid var(--at-line)!important; }
+.airtable-import-link { border-inline-end:1px solid var(--at-line)!important; }
 .airtable-view-toolbar { height:40px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--at-line); background:var(--at-bg); padding:0 8px; }
 .airtable-view-toggle { border:0; background:transparent; font-size:12px; }
 .airtable-view-actions { display:flex; align-items:center; gap:2px; direction:rtl; }
-.airtable-view-actions button { border:0; background:transparent; color:var(--at-muted); font-size:11px; padding:7px 8px; }
-.airtable-search { display:flex; align-items:center; gap:5px; color:var(--at-muted); font-size:11px; }
+.airtable-view-actions button { border:0; background:transparent; color:var(--at-muted); font-size: 12px; padding:7px 8px; }
+.airtable-search { display:flex; align-items:center; gap:5px; color:var(--at-muted); font-size: 12px; }
 .airtable-search input { width:90px; height:28px; border:1px solid transparent; border-radius:7px; background:var(--at-surface); color:var(--at-text); padding:4px 7px; }
 .airtable-grid-layout { height:calc(100dvh - 134px); display:grid; grid-template-columns:190px minmax(0,1fr); }
 .airtable-grid-layout.collapsed { grid-template-columns:1fr; }
-.airtable-views-panel { border-left:1px solid var(--at-line); background:var(--at-surface); padding:8px; display:flex; flex-direction:column; gap:3px; }
-.airtable-views-panel button { height:34px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); text-align:right; padding:0 9px; display:flex; align-items:center; gap:8px; font-size:12px; }
-.airtable-views-panel button.active { background:rgba(0,212,255,.08); color:var(--at-text); }
+.airtable-views-panel { border-inline-end:1px solid var(--at-line); background:var(--at-surface); padding:8px; display:flex; flex-direction:column; gap:3px; }
+.airtable-views-panel button { height:34px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); text-align: start; padding:0 9px; display:flex; align-items:center; gap:8px; font-size:12px; }
+.airtable-views-panel button.active { background:var(--at-accent-soft); color:var(--at-text); }
 .airtable-views-panel .airtable-new-view { color:var(--at-accent); border-bottom:1px solid var(--at-line); border-radius:0; margin-bottom:5px; }
 .airtable-grid-wrap { position:relative; min-width:0; overflow:auto; background:var(--at-bg); }
 .airtable-grid { min-width:820px; width:100%; }
 .airtable-grid-row { display:grid; grid-template-columns:42px repeat(5,minmax(150px,1fr)) 42px; min-height:38px; border-bottom:1px solid var(--at-line); }
-.airtable-grid-header { position:sticky; top:0; z-index:2; min-height:34px; background:var(--at-surface); color:var(--at-muted); font-size:11px; }
-.airtable-grid-header > div, .airtable-grid-row input, .airtable-grid-row > div { border-left:1px solid var(--at-line); }
+.airtable-grid-header { position:sticky; top:0; z-index:2; min-height:34px; background:var(--at-surface); color:var(--at-muted); font-size: 12px; }
+.airtable-grid-header > div, .airtable-grid-row input, .airtable-grid-row > div { border-inline-end:1px solid var(--at-line); }
 .airtable-grid-header > div { display:flex; align-items:center; padding:0 8px; }
-.airtable-grid-row input { width:100%; min-width:0; border:0; border-radius:0; border-left:1px solid var(--at-line); outline:none; background:transparent; color:var(--at-text); padding:0 8px; font-size:12px; }
+.airtable-grid-row input { width:100%; min-width:0; border:0; border-radius:0; border-inline-end:1px solid var(--at-line); outline:none; background:transparent; color:var(--at-text); padding:0 8px; font-size:12px; }
 .airtable-grid-row input:focus { box-shadow:inset 0 0 0 2px var(--at-accent); background:var(--at-card); }
-.airtable-row-number { display:grid; place-items:center; color:var(--at-muted); font-size:10px; }
-.airtable-expand, .airtable-add-column { border:0; border-left:1px solid var(--at-line); background:transparent; color:var(--at-muted); opacity:.55; }
+.airtable-row-number { display:grid; place-items:center; color:var(--at-muted); font-size: 12px; }
+.airtable-expand, .airtable-add-column { border:0; border-inline-end:1px solid var(--at-line); background:transparent; color:var(--at-muted); opacity:.55; }
 .airtable-grid-row:hover .airtable-expand { opacity:1; }
 .airtable-add-column { color:var(--at-muted); border:0; }
 .airtable-add-row { grid-template-columns:1fr; }
-.airtable-add-row button { border:0; background:transparent; color:var(--at-muted); text-align:right; padding-right:10px; font-size:12px; }
-.airtable-floating-add { position:fixed; z-index:5; bottom:10px; inset-inline-start:12px; display:flex; gap:5px; padding:4px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); box-shadow:0 8px 28px rgba(0,0,0,.22); }
-.airtable-floating-add button { height:32px; border:0; border-radius:7px; background:transparent; color:var(--at-text); font-size:11px; padding:0 9px; }
+.airtable-add-row button { border:0; background:transparent; color:var(--at-muted); text-align: start; padding-inline-start:10px; font-size:12px; }
+.airtable-floating-add { position:fixed; z-index:5; bottom:10px; inset-inline-start:12px; display:flex; gap:5px; padding:4px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); box-shadow:var(--shadow-pop); }
+.airtable-floating-add button { height:32px; border:0; border-radius:7px; background:transparent; color:var(--at-text); font-size: 12px; padding:0 9px; }
 .airtable-floating-add button:last-child { color:var(--at-accent); }
 
 .airtable-simple-tab { height:100%; overflow:auto; padding:22px 28px 50px; background:var(--at-bg); }
 .airtable-page-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
-.airtable-page-heading span { color:var(--at-muted); font-size:11px; }
+.airtable-page-heading span { color:var(--at-muted); font-size: 12px; }
 .airtable-page-heading h1 { margin:3px 0 0; font-size:20px; }
-.airtable-primary { height:36px; border:0; border-radius:8px; background:var(--at-accent); color:#04101e; font-weight:700; padding:0 13px; }
+.airtable-primary { height:36px; border:0; border-radius:8px; background:var(--at-accent); color:var(--ui-color-on-accent); font-weight: 600; padding:0 13px; }
 .airtable-two-column { display:grid; grid-template-columns:minmax(260px,.7fr) minmax(340px,1.3fr); gap:14px; }
 .airtable-panel { border:1px solid var(--at-line); border-radius:12px; background:var(--at-card); padding:16px; }
 .airtable-panel h2 { margin:0 0 12px; font-size:14px; }
-.airtable-automation-row { width:100%; min-height:58px; display:flex; align-items:center; justify-content:space-between; border:0; border-bottom:1px solid var(--at-line); background:transparent; text-align:right; padding:7px 4px; }
+.airtable-automation-row { width:100%; min-height:58px; display:flex; align-items:center; justify-content:space-between; border:0; border-bottom:1px solid var(--at-line); background:transparent; text-align: start; padding:7px 4px; }
 .airtable-automation-row:last-child { border-bottom:0; }
 .airtable-automation-row span { display:flex; flex-direction:column; gap:3px; }
 .airtable-automation-row strong { font-size:13px; }.airtable-automation-row small { color:var(--at-muted); }
-.switch { width:34px; height:20px; border-radius:20px; background:rgba(139,168,204,.22); position:relative; }
-.switch::after { content:''; position:absolute; width:14px; height:14px; border-radius:50%; background:var(--at-muted); top:3px; right:3px; transition:.18s; }
-.switch.on { background:rgba(52,211,153,.24); }.switch.on::after { right:17px; background:#5ed79c; }
+.switch { width:34px; height:20px; border-radius:20px; background:var(--at-line); position:relative; }
+.switch::after { content:''; position:absolute; width:14px; height:14px; border-radius:50%; background:var(--at-muted); top:3px; inset-inline-start:3px; }
+.switch.on { background:var(--at-accent-soft); }.switch.on::after { inset-inline-start:17px; background:var(--at-accent); }
 .airtable-integration-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .airtable-integration { min-height:72px; display:flex; align-items:center; justify-content:space-between; border:1px solid var(--at-line); border-radius:9px; padding:10px; }
-.airtable-integration span { display:flex; align-items:center; gap:7px; font-size:12px; }.status-dot { width:7px;height:7px;border-radius:50%;background:#55d19b; }
-.airtable-integration button { height:28px; border:1px solid var(--at-line); border-radius:7px; background:transparent; font-size:11px; }
+.airtable-integration span { display:flex; align-items:center; gap:7px; font-size:12px; }.status-dot { width:7px;height:7px;border-radius:50%;background:var(--at-accent); }
+.airtable-integration button { height:28px; border:1px solid var(--at-line); border-radius:7px; background:transparent; font-size: 12px; }
 
 .airtable-interface-switcher { display:flex; width:max-content; gap:3px; margin-bottom:14px; border:1px solid var(--at-line); border-radius:9px; padding:3px; background:var(--at-card); }
 .airtable-interface-switcher button { border:0; border-radius:7px; background:transparent; color:var(--at-muted); padding:7px 13px; font-size:12px; }
-.airtable-interface-switcher button.active { background:var(--at-accent); color:#04101e; }
+.airtable-interface-switcher button.active { background:var(--at-accent); color:var(--ui-color-on-accent); }
 .airtable-inbox { height:calc(100dvh - 140px); display:grid; grid-template-columns:220px minmax(0,1fr); border:1px solid var(--at-line); border-radius:12px; overflow:hidden; background:var(--at-card); }
-.airtable-inbox aside { border-left:1px solid var(--at-line); display:flex; flex-direction:column; }
+.airtable-inbox aside { border-inline-end:1px solid var(--at-line); display:flex; flex-direction:column; }
 .airtable-inbox aside button { min-height:58px; border:0; border-bottom:1px solid var(--at-line); background:transparent; display:flex; flex-direction:column; align-items:flex-start; padding:8px 12px; }
 .airtable-inbox aside small { color:var(--at-muted); }
 .airtable-thread { display:flex; flex-direction:column; }.airtable-thread header { height:48px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--at-line); padding:0 12px; }
-.airtable-thread header label { color:var(--at-muted); font-size:11px; }.airtable-chat { flex:1; display:flex; flex-direction:column; gap:7px; padding:14px; }
+.airtable-thread header label { color:var(--at-muted); font-size: 12px; }.airtable-chat { flex:1; display:flex; flex-direction:column; gap:7px; padding:14px; }
 .airtable-chat p { width:max-content; max-width:70%; margin:0; border-radius:12px; background:var(--at-surface); border:1px solid var(--at-line); padding:8px 11px; font-size:12px; }
-.airtable-chat p.reply { align-self:flex-end; background:rgba(0,212,255,.08); }.airtable-note { display:flex; gap:6px; padding:8px; border-top:1px solid var(--at-line); }
-.airtable-note input { flex:1; height:36px; border:1px solid var(--at-line); border-radius:8px; background:var(--at-surface); color:var(--at-text); padding:0 9px; }.airtable-note button { border:0;border-radius:8px;background:var(--at-accent);color:#04101e;padding:0 12px;font-size:12px; }
+.airtable-chat p.reply { align-self:flex-end; background:var(--at-accent-soft); }.airtable-note { display:flex; gap:6px; padding:8px; border-top:1px solid var(--at-line); }
+.airtable-note input { flex:1; height:36px; border:1px solid var(--at-line); border-radius:8px; background:var(--at-surface); color:var(--at-text); padding:0 9px; }.airtable-note button { border:0;border-radius:8px;background:var(--at-accent);color:var(--ui-color-on-accent);padding:0 12px;font-size:12px; }
 .airtable-simulator { display:grid; grid-template-columns:minmax(280px,420px) minmax(260px,1fr); gap:12px; }.airtable-phone { height:520px; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); display:flex; flex-direction:column; }
-.airtable-phone h2 { margin:0;padding:12px;border-bottom:1px solid var(--at-line);font-size:14px; }.airtable-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }.airtable-kpis .airtable-panel { min-height:120px; display:flex; flex-direction:column; justify-content:center; }.airtable-kpis span { color:var(--at-muted);font-size:12px;}.airtable-kpis strong { margin-top:8px;font-size:24px; }
+.airtable-phone h2 { margin:0;padding:12px;border-bottom:1px solid var(--at-line);font-size:14px; }.airtable-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }.airtable-kpis .airtable-panel { min-height:120px; display:flex; flex-direction:column; justify-content:center; }.airtable-kpis span { color:var(--at-muted);font-size:12px;}.airtable-kpis strong { margin-top:8px;font-size: 20px; }
 
 .airtable-form-builder { height:calc(100dvh - 120px); display:grid; grid-template-columns:300px minmax(320px,620px); justify-content:center; gap:14px; }
-.airtable-form-builder aside { display:flex; flex-direction:column; gap:10px; }.airtable-form-builder label { display:flex; flex-direction:column; gap:5px; color:var(--at-muted); font-size:11px; }
+.airtable-form-builder aside { display:flex; flex-direction:column; gap:10px; }.airtable-form-builder label { display:flex; flex-direction:column; gap:5px; color:var(--at-muted); font-size: 12px; }
 .airtable-form-builder input, .airtable-form-builder select, .airtable-form-builder textarea { width:100%; border:1px solid var(--at-line); border-radius:8px; background:var(--at-surface); color:var(--at-text); padding:8px 9px; }.airtable-form-builder textarea { min-height:70px; resize:vertical; }
 .airtable-form-builder aside label:has(input[type="checkbox"]) { flex-direction:row; align-items:center; }.airtable-form-builder aside label input[type="checkbox"] { width:auto; }
 .airtable-form-preview { border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); padding:30px; }.airtable-form-preview h1 { font-size:20px; }.airtable-form-preview p { color:var(--at-muted); }.airtable-form-preview label { display:flex;flex-direction:column;gap:6px;margin:12px 0;color:var(--at-muted);font-size:12px; }.airtable-form-preview input { height:40px; border:1px solid var(--at-line); border-radius:8px; background:var(--at-surface);color:var(--at-text);padding:0 10px; }
 .airtable-thank-you { height:100%; display:grid; place-items:center; }
 
-.airtable-assistant-drawer { position:fixed; z-index:30; inset-block:54px 0; inset-inline-end:0; width:min(340px,calc(100vw - 28px)); display:flex; flex-direction:column; border-right:1px solid var(--at-line); background:var(--at-surface); box-shadow:-18px 0 50px rgba(0,0,0,.22); }
+.airtable-assistant-drawer { position:fixed; z-index:30; inset-block:54px 0; inset-inline-end:0; width:min(340px,calc(100vw - 28px)); display:flex; flex-direction:column; border-inline-start:1px solid var(--at-line); background:var(--at-surface); box-shadow: var(--shadow-drawer); }
 .airtable-assistant-drawer header { height:48px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--at-line); padding:0 12px; }.airtable-assistant-drawer header button { width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--at-muted); }
-.airtable-assistant-thread { flex:1; display:flex; flex-direction:column; gap:8px; padding:12px; overflow:auto; }.airtable-assistant-message,.airtable-assistant-result { max-width:88%; margin:0; border:1px solid var(--at-line); border-radius:12px; background:var(--at-card); padding:9px 11px; font-size:12px; }.airtable-assistant-result { align-self:flex-end;border-color:rgba(0,212,255,.28); }
-.airtable-assistant-composer { display:flex; gap:6px; padding:8px; border-top:1px solid var(--at-line); }.airtable-assistant-composer input { flex:1; height:38px; border:1px solid var(--at-line); border-radius:999px; background:var(--at-card); color:var(--at-text); padding:0 11px; }.airtable-assistant-composer button { width:38px;height:38px;border:0;border-radius:50%;background:var(--at-accent);color:#04101e; }
+.airtable-assistant-thread { flex:1; display:flex; flex-direction:column; gap:8px; padding:12px; overflow:auto; }.airtable-assistant-message,.airtable-assistant-result { max-width:88%; margin:0; border:1px solid var(--at-line); border-radius:12px; background:var(--at-card); padding:9px 11px; font-size:12px; }.airtable-assistant-result { align-self:flex-end;border-color:var(--at-accent-soft); }
+.airtable-assistant-composer { display:flex; gap:6px; padding:8px; border-top:1px solid var(--at-line); }.airtable-assistant-composer input { flex:1; height:38px; border:1px solid var(--at-line); border-radius:999px; background:var(--at-card); color:var(--at-text); padding:0 11px; }.airtable-assistant-composer button { width:38px;height:38px;border:0;border-radius:50%;background:var(--at-accent);color:var(--ui-color-on-accent); }
 
 .airtable-welcome { height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center; padding:20px; }
-.airtable-welcome-mark { width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:var(--at-accent);color:#04101e;font-weight:800; }.airtable-welcome h1 { margin:4px 0 0;font-size:26px; }.airtable-welcome p { margin:0;color:var(--at-muted);font-size:13px; }
-.airtable-welcome-composer { width:min(620px,100%); display:flex; gap:6px; border:1px solid var(--at-line); border-radius:999px; background:var(--at-card); padding:5px; }.airtable-welcome-composer input { flex:1; min-width:0; height:40px; border:0; outline:0; background:transparent;color:var(--at-text);padding:0 12px; }.airtable-welcome-composer button { height:40px;border:0;border-radius:999px;background:var(--at-accent);color:#04101e;padding:0 16px; }.airtable-welcome-composer button:disabled { opacity:.4; }
-.airtable-blank-choice { border:0;background:transparent;color:var(--at-muted);font-size:12px;padding:8px; }.airtable-welcome-theme { position:absolute;bottom:18px;left:18px;width:34px;height:34px;border:1px solid var(--at-line);border-radius:50%;background:var(--at-card); }
+.airtable-welcome-mark { width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:var(--at-accent);color:var(--ui-color-on-accent);font-weight: 600; }.airtable-welcome h1 { margin:4px 0 0;font-size: 20px; }.airtable-welcome p { margin:0;color:var(--at-muted);font-size:13px; }
+.airtable-welcome-composer { width:min(620px,100%); display:flex; gap:6px; border:1px solid var(--at-line); border-radius:999px; background:var(--at-card); padding:5px; }.airtable-welcome-composer input { flex:1; min-width:0; height:40px; border:0; outline:0; background:transparent;color:var(--at-text);padding:0 12px; }.airtable-welcome-composer button { height:40px;border:0;border-radius:999px;background:var(--at-accent);color:var(--ui-color-on-accent);padding:0 16px; }.airtable-welcome-composer button:disabled { opacity:.4; }
+.airtable-blank-choice { border:0;background:transparent;color:var(--at-muted);font-size:12px;padding:8px; }.airtable-welcome-theme { position:absolute;bottom:18px;inset-inline-end:18px;width:34px;height:34px;border:1px solid var(--at-line);border-radius:50%;background:var(--at-card); }
 
 @media (max-width:900px) {
   .airtable-topbar { grid-template-columns:auto 1fr auto; padding:0 8px; }
@@ -206,7 +216,7 @@
   border: 1px solid var(--at-line);
   border-radius: 10px;
   background: var(--at-card);
-  box-shadow: 0 16px 44px rgba(0,0,0,.28);
+  box-shadow: var(--shadow-pop);
   padding: 6px;
 }
 .airtable-header-popover button, .airtable-table-popover button, .airtable-toolbar-popover button {
@@ -215,15 +225,15 @@
   border-radius: 7px;
   background: transparent;
   color: var(--at-text);
-  text-align: right;
+  text-align: start;
   padding: 6px 9px;
   white-space: nowrap;
   font-size: 12px;
 }
-.airtable-header-popover button:hover, .airtable-table-popover button:hover, .airtable-toolbar-popover button:hover { background: rgba(0,212,255,.09); }
-.base-popover { top: 42px; right: 34px; }
+.airtable-header-popover button:hover, .airtable-table-popover button:hover, .airtable-toolbar-popover button:hover { background: var(--at-accent-soft); }
+.base-popover { top: 42px; inset-inline-start: 34px; }
 .airtable-account-wrap { position: relative; }
-.account-popover { top: 38px; left: 0; }
+.account-popover { top: 38px; inset-inline-end: 0; }
 .airtable-assistant-drawer { inset-block:48px 0; }
 
 .airtable-table-tabs { height:36px; }
@@ -232,21 +242,21 @@
 .airtable-table-tab:has(button.active) { border-bottom-color:var(--at-accent); }
 .airtable-table-tab > button { height:34px!important; border:0!important; }
 .airtable-table-menu { width:24px!important; padding:0!important; color:var(--at-muted)!important; }
-.airtable-table-popover { top:34px; right:0; }
-.airtable-add-table-wrap { position:relative; height:36px; }.add-table-popover { top:34px; right:0; }
+.airtable-table-popover { top:34px; inset-inline-start:0; }
+.airtable-add-table-wrap { position:relative; height:36px; }.add-table-popover { top:34px; inset-inline-start:0; }
 .airtable-add-table { height:36px!important; }
 .airtable-view-toolbar { height:40px; overflow:visible; }
 .airtable-view-left { display:flex; align-items:center; height:100%; }
 .airtable-toolbar-popover-wrap { position:relative; }
-.airtable-toolbar-popover { top:34px; right:0; }
+.airtable-toolbar-popover { min-width:180px; }
 .airtable-toolbar-popover.fields-popover, .airtable-toolbar-popover.filter-popover { width:230px; }
 .airtable-toolbar-popover.fields-popover label { display:flex; align-items:center; gap:8px; min-height:30px; font-size:12px; }
 .airtable-toolbar-popover.filter-popover { gap:7px; }.airtable-toolbar-popover.filter-popover input { height:34px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-surface); color:var(--at-text); padding:0 8px; }
-.airtable-view-actions button.active-rule { color:var(--at-accent); background:rgba(0,212,255,.09); border-radius:7px; }
-.airtable-filter-group { display:grid;gap:6px;border-inline-start:2px solid var(--at-line);padding:6px 7px;margin:5px 0;background:color-mix(in srgb,var(--at-surface) 72%,transparent);border-radius:6px; }.airtable-filter-group-heading { display:flex;justify-content:space-between;align-items:center; }.airtable-filter-group-heading select,.airtable-filter-group > button { height:28px;border:0;background:transparent;color:var(--at-text);font-size:11px; }.airtable-filter-group .airtable-rule { grid-template-columns:1fr 1fr 1fr 24px; }
-.airtable-density { height:28px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); font-size:11px; outline:none; }
+.airtable-view-actions button.active-rule { color:var(--at-accent); background:var(--at-accent-soft); border-radius:7px; }
+.airtable-filter-group { display:grid;gap:6px;border-inline-start:2px solid var(--at-line);padding:6px 7px;margin:5px 0;background:color-mix(in srgb,var(--at-surface) 72%,transparent);border-radius:6px; }.airtable-filter-group-heading { display:flex;justify-content:space-between;align-items:center; }.airtable-filter-group-heading select,.airtable-filter-group > button { height:28px;border:0;background:transparent;color:var(--at-text);font-size: 12px; }.airtable-filter-group .airtable-rule { grid-template-columns:1fr 1fr 1fr 24px; }
+.airtable-density { height:28px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); font-size: 12px; outline:none; }
 .airtable-search { height:30px; border:1px solid var(--at-line); border-radius:8px; background:var(--at-card); padding:0 7px; direction:ltr; }
-.airtable-search > span { color:var(--at-muted); font-size:15px; }
+.airtable-search > span { color:var(--at-muted); font-size: 16px; }
 .airtable-search input { direction:rtl; width:125px; border:0; background:transparent; outline:none; }
 .airtable-search button { border:0; background:transparent; color:var(--at-muted); padding:0 3px; }
 .airtable-search small { color:var(--at-accent); }
@@ -263,46 +273,46 @@
 .airtable-grid-header { min-height:36px; }
 .airtable-grid-header > div { justify-content:space-between; overflow:hidden; }
 .airtable-grid-header > div button { border:0; background:transparent; color:var(--at-muted); }
-.selected-row { background:rgba(0,212,255,.035); }
+.selected-row { background:var(--at-accent-soft); }
 .selected-cell { box-shadow:inset 0 0 0 2px var(--at-accent)!important; }
 .airtable-row-checkbox { display:grid; place-items:center; }.airtable-row-checkbox input { accent-color:var(--at-accent); }
-.airtable-cell { min-width:0; display:flex; align-items:center; border-left:1px solid var(--at-line); overflow:hidden; }
+.airtable-cell { min-width:0; display:flex; align-items:center; border-inline-end:1px solid var(--at-line); overflow:hidden; }
 .airtable-cell input { height:100%; }
-.airtable-status-pill { display:inline-flex; width:max-content; max-width:calc(100% - 12px); align-items:center; border-radius:999px; padding:3px 8px; font-size:11px; line-height:1.4; }
-.airtable-status-pill.blue { background:rgba(72,132,255,.16); color:#77a4ff; }
-.airtable-status-pill.cyan { background:rgba(0,212,255,.14); color:#22cfe8; }
-.airtable-status-pill.violet { background:rgba(153,123,255,.16); color:#ad9cff; }
-.airtable-status-pill.green { background:rgba(52,211,153,.14); color:#55d19b; }
-.airtable-status-pill.amber { background:rgba(255,181,71,.16); color:#ffc766; }
-.airtable-ltr { direction:ltr; unicode-bidi:isolate; font-variant-numeric:tabular-nums; text-align:left; }
+.airtable-status-pill { display:inline-flex; width:max-content; max-width:calc(100% - 12px); align-items:center; border-radius:999px; padding:3px 8px; font-size: 12px; line-height:1.4; }
+.airtable-status-pill.blue,
+.airtable-status-pill.cyan,
+.airtable-status-pill.violet,
+.airtable-status-pill.green,
+.airtable-status-pill.amber { background:var(--at-accent-soft); color:var(--at-accent); }
+.airtable-ltr { direction:ltr; unicode-bidi:isolate; font-variant-numeric:tabular-nums; text-align: start; }
 .airtable-ltr a { color:inherit; text-decoration:none; }
-.airtable-rating { direction:ltr; display:flex; }.airtable-rating button { border:0;background:transparent;color:var(--at-muted);padding:0 1px;font-size:12px; }.airtable-rating button.on { color:#ffc766; }
-.airtable-checkbox { width:18px;height:18px;margin:auto;border:1px solid var(--at-line);border-radius:4px;background:transparent;color:#04101e;padding:0; }.airtable-checkbox.checked { background:var(--at-accent); }
+.airtable-rating { direction:ltr; display:flex; }.airtable-rating button { border:0;background:transparent;color:var(--at-muted);padding:0 1px;font-size:12px; }.airtable-rating button.on { color:var(--at-accent); }
+.airtable-checkbox { width:18px;height:18px;margin:auto;border:1px solid var(--at-line);border-radius:4px;background:transparent;color:var(--ui-color-on-accent);padding:0; }.airtable-checkbox.checked { background:var(--at-accent); }
 .airtable-summary-row { position:sticky; bottom:0; z-index:3; min-height:36px; display:grid; border-top:1px solid var(--at-line); background:var(--at-surface); }
-.airtable-summary-row > div, .airtable-summary-row select { border-left:1px solid var(--at-line); }.airtable-summary-row > div { display:flex;align-items:center;padding:0 8px;font-size:11px;color:var(--at-muted); }.airtable-summary-row select { min-width:0;border:0;background:transparent;color:var(--at-text);font-size:11px;padding:0 6px; }
-.airtable-bulk-bar { position:fixed; z-index:25; bottom:16px; left:50%; transform:translateX(-50%); height:42px; display:flex; align-items:center; gap:7px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); box-shadow:0 12px 38px rgba(0,0,0,.32); padding:5px 7px; direction:rtl; }
-.airtable-bulk-bar button { height:30px;border:0;border-radius:7px;background:rgba(0,212,255,.08);padding:0 9px;font-size:11px; }.airtable-bulk-bar strong { font-size:12px; }
-.airtable-bottom-actions { position:fixed; z-index:6; bottom:10px; inset-inline-start:232px; height:40px; display:flex; gap:5px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); padding:4px; box-shadow:0 8px 28px rgba(0,0,0,.22); }.airtable-bottom-actions button { border:0;border-radius:7px;background:transparent;padding:0 9px;font-size:11px; }.airtable-bottom-actions button:last-child { color:var(--at-accent); }
-.airtable-modal-backdrop { position:fixed; z-index:100; inset:0; display:grid; place-items:center; background:rgba(2,6,16,.58); backdrop-filter:blur(4px); }
-.airtable-field-modal { width:min(620px,calc(100vw - 28px)); max-height:calc(100dvh - 40px); overflow:auto; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); box-shadow:0 24px 70px rgba(0,0,0,.45); padding:14px; }
+.airtable-summary-row > div, .airtable-summary-row select { border-inline-end:1px solid var(--at-line); }.airtable-summary-row > div { display:flex;align-items:center;padding:0 8px;font-size: 12px;color:var(--at-muted); }.airtable-summary-row select { min-width:0;border:0;background:transparent;color:var(--at-text);font-size: 12px;padding:0 6px; }
+.airtable-bulk-bar { position:fixed; z-index:25; bottom:16px; inset-inline-end:50%; transform:translateX(-50%); height:42px; display:flex; align-items:center; gap:7px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); box-shadow: var(--shadow-pop); padding:5px 7px; direction:rtl; }
+.airtable-bulk-bar button { height:30px;border:0;border-radius:7px;background:var(--at-accent-soft);padding:0 9px;font-size: 12px; }.airtable-bulk-bar strong { font-size:12px; }
+.airtable-bottom-actions { position:fixed; z-index:6; bottom:10px; inset-inline-start:232px; height:40px; display:flex; gap:5px; border:1px solid var(--at-line); border-radius:10px; background:var(--at-card); padding:4px; box-shadow:var(--shadow-pop); }.airtable-bottom-actions button { border:0;border-radius:7px;background:transparent;padding:0 9px;font-size: 12px; }.airtable-bottom-actions button:last-child { color:var(--at-accent); }
+.airtable-modal-backdrop { position:fixed; z-index:100; inset:0; display:grid; place-items:center; background:color-mix(in srgb,var(--at-bg) 72%,transparent); }
+.airtable-field-modal { width:min(620px,calc(100vw - 28px)); max-height:calc(100dvh - 40px); overflow:auto; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); box-shadow: var(--shadow-pop); padding:14px; }
 .airtable-field-modal header, .airtable-record-modal header { height:42px; display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--at-line); }.airtable-field-modal header button,.airtable-record-modal header button { width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--at-muted); }
 .airtable-field-modal > label { display:flex;flex-direction:column;gap:6px;margin:12px 0;color:var(--at-muted);font-size:12px; }.airtable-field-modal > label input { height:38px;border:1px solid var(--at-line);border-radius:8px;background:var(--at-surface);color:var(--at-text);padding:0 9px; }
-.airtable-field-types { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px; }.airtable-field-types button { min-height:54px;border:1px solid var(--at-line);border-radius:9px;background:var(--at-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px; }.airtable-field-types button.active { border-color:var(--at-accent);background:rgba(0,212,255,.08); }.airtable-field-types button span { color:var(--at-accent);direction:ltr; }
+.airtable-field-types { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px; }.airtable-field-types button { min-height:54px;border:1px solid var(--at-line);border-radius:9px;background:var(--at-surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size: 12px; }.airtable-field-types button.active { border-color:var(--at-accent);background:var(--at-accent-soft); }.airtable-field-types button span { color:var(--at-accent);direction:ltr; }
 .airtable-field-modal footer { display:flex;justify-content:flex-end;gap:7px;margin-top:14px; }.airtable-field-modal footer button { height:36px;border:1px solid var(--at-line);border-radius:8px;background:transparent;padding:0 12px; }.airtable-field-modal footer .airtable-primary { border:0; }
 .airtable-field-popover-backdrop { position:fixed;z-index:100;inset:0;background:transparent; }
-.airtable-field-popover { position:fixed;z-index:101;width:min(390px,calc(100vw - 24px));overflow:auto;overscroll-behavior:contain;border:1px solid var(--at-line);border-radius:12px;background:var(--at-card);box-shadow:0 18px 52px rgba(0,0,0,.36);padding:12px; }
+.airtable-field-popover { position:fixed;z-index:101;width:min(390px,calc(100vw - 24px));overflow:auto;overscroll-behavior:contain;border:1px solid var(--at-line);border-radius:12px;background:var(--at-card);box-shadow: var(--shadow-pop);padding:12px; }
 .airtable-field-popover header { position:sticky;top:-12px;z-index:2;height:38px;margin:-12px -12px 8px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--at-line);background:var(--at-card); }
 .airtable-field-popover header button { width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--at-muted); }
-.airtable-field-type-picker { margin:8px 0 12px; }.airtable-field-search { display:flex;flex-direction:column;gap:5px;color:var(--at-muted);font-size:11px; }.airtable-field-search input { height:34px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 9px; }
-.airtable-field-popover .airtable-field-types { max-height:156px;overflow:auto;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:7px; }.airtable-field-popover .airtable-field-types button { min-height:42px;font-size:10px;gap:2px; }.airtable-field-popover .airtable-field-types button.active { color:var(--at-accent); }
-.airtable-field-popover > label { display:flex;flex-direction:column;gap:5px;margin:9px 0;color:var(--at-muted);font-size:11px; }.airtable-field-popover > label input:not([type=checkbox]),.airtable-field-popover > label select { min-width:0;height:34px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }
-.airtable-field-popover footer { position:sticky;bottom:-12px;display:flex;justify-content:flex-start;gap:7px;margin:12px -12px -12px;padding:9px 12px;background:var(--at-card);border-top:1px solid var(--at-line); }.airtable-field-popover footer button { height:34px;border:1px solid var(--at-line);border-radius:7px;background:transparent;padding:0 12px;font-size:12px; }.airtable-field-popover footer .airtable-primary { border:0;background:var(--at-accent);color:#04101e;font-weight:700; }
-.airtable-record-modal { width:min(820px,calc(100vw - 28px)); height:min(620px,calc(100dvh - 40px)); overflow:hidden;border:1px solid var(--at-line);border-radius:14px;background:var(--at-card);box-shadow:0 24px 70px rgba(0,0,0,.45);padding:14px; }.airtable-record-layout { height:calc(100% - 42px);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(220px,.6fr); }.airtable-record-fields { overflow:auto;padding:14px 4px 20px; }.airtable-record-fields label { min-height:58px;display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--at-line); }.airtable-record-fields label > span { color:var(--at-muted);font-size:12px; }.airtable-record-fields input { height:34px;border:1px solid transparent;border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }.airtable-record-layout aside { border-right:1px solid var(--at-line);padding:14px; }.airtable-record-layout aside h3 { font-size:13px; }.airtable-record-layout aside p { color:var(--at-muted);font-size:12px; }.airtable-record-layout aside input { width:100%;height:36px;border:1px solid var(--at-line);border-radius:8px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }.airtable-record-layout aside button { margin-top:7px;height:32px;border:0;border-radius:7px;background:var(--at-accent);color:#04101e;font-size:11px;padding:0 9px; }
-.airtable-kanban { height:100%; display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:10px;overflow:auto;padding:12px; }.airtable-kanban section { min-height:420px;border:1px solid var(--at-line);border-radius:10px;background:var(--at-surface);padding:8px; }.airtable-kanban section header { height:38px;display:flex;align-items:center;justify-content:space-between; }.airtable-kanban-card { width:100%;min-height:86px;border:1px solid var(--at-line);border-radius:9px;background:var(--at-card);display:flex;flex-direction:column;align-items:flex-start;gap:5px;margin:6px 0;padding:9px;text-align:right; }.airtable-kanban-card span { color:var(--at-muted);font-size:11px; }.airtable-kanban-add { width:100%;height:34px;border:0;background:transparent;color:var(--at-muted);text-align:right; }
-.airtable-calendar { padding:12px; }.airtable-calendar header { height:42px;display:flex;align-items:center;justify-content:center;gap:12px; }.airtable-calendar header button { height:30px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-card); }.airtable-calendar-grid { display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));border:1px solid var(--at-line);border-radius:10px;overflow:hidden; }.airtable-calendar-grid > div { min-height:100px;border-left:1px solid var(--at-line);border-bottom:1px solid var(--at-line);padding:6px; }.airtable-calendar-grid > div > span { color:var(--at-muted);font-size:11px; }.airtable-calendar-grid button { width:100%;height:26px;border:0;border-radius:6px;background:rgba(0,212,255,.1);margin-top:5px;color:var(--at-text);font-size:10px;text-align:right; }
-.airtable-gallery { display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;padding:12px; }.airtable-gallery > button { min-height:210px;border:1px solid var(--at-line);border-radius:12px;background:var(--at-card);display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:8px;text-align:right; }.airtable-gallery-cover { width:100%;height:110px;display:grid;place-items:center;border-radius:6px;background:var(--at-surface);color:var(--at-muted);object-fit:cover; }.airtable-gallery > button > span:not(.airtable-status-pill) { color:var(--at-muted);font-size:11px;direction:ltr;unicode-bidi:isolate; }
-.airtable-timeline { padding:20px;overflow:auto; }.airtable-timeline > div { display:grid;grid-template-columns:110px minmax(300px,1fr);align-items:center;height:56px;border-bottom:1px solid var(--at-line); }.airtable-timeline > div > span { direction:ltr;text-align:left;color:var(--at-muted); }.airtable-timeline button { height:36px;border:0;border-radius:8px;background:rgba(0,212,255,.1);text-align:right;padding:0 10px; }
-.airtable-map { height:100%;display:grid;grid-template-columns:minmax(0,1fr) 260px; }.airtable-map-canvas { position:relative;background:var(--at-surface);overflow:hidden; }.airtable-map-canvas span { position:absolute;border:1px solid var(--at-line);border-radius:6px;background:var(--at-card);padding:5px 8px;font-size:var(--ui-font-12); }.airtable-map aside { border-right:1px solid var(--at-line);overflow:auto; }.airtable-map aside button { width:100%;min-height:58px;border:0;border-bottom:1px solid var(--at-line);background:transparent;display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px; }.airtable-map aside small { color:var(--at-muted); }
+.airtable-field-type-picker { margin:8px 0 12px; }.airtable-field-search { display:flex;flex-direction:column;gap:5px;color:var(--at-muted);font-size: 12px; }.airtable-field-search input { height:34px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 9px; }
+.airtable-field-popover .airtable-field-types { max-height:156px;overflow:auto;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:7px; }.airtable-field-popover .airtable-field-types button { min-height:42px;font-size: 12px;gap:2px; }.airtable-field-popover .airtable-field-types button.active { color:var(--at-accent); }
+.airtable-field-popover > label { display:flex;flex-direction:column;gap:5px;margin:9px 0;color:var(--at-muted);font-size: 12px; }.airtable-field-popover > label input:not([type=checkbox]),.airtable-field-popover > label select { min-width:0;height:34px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }
+.airtable-field-popover footer { position:sticky;bottom:-12px;display:flex;justify-content:flex-start;gap:7px;margin:12px -12px -12px;padding:9px 12px;background:var(--at-card);border-top:1px solid var(--at-line); }.airtable-field-popover footer button { height:34px;border:1px solid var(--at-line);border-radius:7px;background:transparent;padding:0 12px;font-size:12px; }.airtable-field-popover footer .airtable-primary { border:0;background:var(--at-accent);color:var(--ui-color-on-accent);font-weight: 600; }
+.airtable-record-modal { width:min(820px,calc(100vw - 28px)); height:min(620px,calc(100dvh - 40px)); overflow:hidden;border:1px solid var(--at-line);border-radius:14px;background:var(--at-card);box-shadow: var(--shadow-pop);padding:14px; }.airtable-record-layout { height:calc(100% - 42px);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(220px,.6fr); }.airtable-record-fields { overflow:auto;padding:14px 4px 20px; }.airtable-record-fields label { min-height:58px;display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--at-line); }.airtable-record-fields label > span { color:var(--at-muted);font-size:12px; }.airtable-record-fields input { height:34px;border:1px solid transparent;border-radius:7px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }.airtable-record-layout aside { border-inline-start:1px solid var(--at-line);padding:14px; }.airtable-record-layout aside h3 { font-size:13px; }.airtable-record-layout aside p { color:var(--at-muted);font-size:12px; }.airtable-record-layout aside input { width:100%;height:36px;border:1px solid var(--at-line);border-radius:8px;background:var(--at-surface);color:var(--at-text);padding:0 8px; }.airtable-record-layout aside button { margin-top:7px;height:32px;border:0;border-radius:7px;background:var(--at-accent);color:var(--ui-color-on-accent);font-size: 12px;padding:0 9px; }
+.airtable-kanban { height:100%; display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:10px;overflow:auto;padding:12px; }.airtable-kanban section { min-height:420px;border:1px solid var(--at-line);border-radius:10px;background:var(--at-surface);padding:8px; }.airtable-kanban section header { height:38px;display:flex;align-items:center;justify-content:space-between; }.airtable-kanban-card { width:100%;min-height:86px;border:1px solid var(--at-line);border-radius:9px;background:var(--at-card);display:flex;flex-direction:column;align-items:flex-start;gap:5px;margin:6px 0;padding:9px;text-align: start; }.airtable-kanban-card span { color:var(--at-muted);font-size: 12px; }.airtable-kanban-add { width:100%;height:34px;border:0;background:transparent;color:var(--at-muted);text-align: start; }
+.airtable-calendar { padding:12px; }.airtable-calendar header { height:42px;display:flex;align-items:center;justify-content:center;gap:12px; }.airtable-calendar header button { height:30px;border:1px solid var(--at-line);border-radius:7px;background:var(--at-card); }.airtable-calendar-grid { display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));border:1px solid var(--at-line);border-radius:10px;overflow:hidden; }.airtable-calendar-grid > div { min-height:100px;border-inline-end:1px solid var(--at-line);border-bottom:1px solid var(--at-line);padding:6px; }.airtable-calendar-grid > div > span { color:var(--at-muted);font-size: 12px; }.airtable-calendar-grid button { width:100%;height:26px;border:0;border-radius:6px;background:var(--at-accent-soft);margin-top:5px;color:var(--at-text);font-size: 12px;text-align: start; }
+.airtable-gallery { display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;padding:12px; }.airtable-gallery > button { min-height:210px;border:1px solid var(--at-line);border-radius:12px;background:var(--at-card);display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:8px;text-align: start; }.airtable-gallery-cover { width:100%;height:110px;display:grid;place-items:center;border-radius:6px;background:var(--at-surface);color:var(--at-muted);object-fit:cover; }.airtable-gallery > button > span:not(.airtable-status-pill) { color:var(--at-muted);font-size: 12px;direction:ltr;unicode-bidi:isolate; }
+.airtable-timeline { padding:20px;overflow:auto; }.airtable-timeline > div { display:grid;grid-template-columns:110px minmax(300px,1fr);align-items:center;height:56px;border-bottom:1px solid var(--at-line); }.airtable-timeline > div > span { direction:ltr;text-align: start;color:var(--at-muted); }.airtable-timeline button { height:36px;border:0;border-radius:8px;background:var(--at-accent-soft);text-align: start;padding:0 10px; }
+.airtable-map { height:100%;display:grid;grid-template-columns:minmax(0,1fr) 260px; }.airtable-map-canvas { position:relative;background:var(--at-surface);overflow:hidden; }.airtable-map-canvas span { position:absolute;border:1px solid var(--at-line);border-radius:6px;background:var(--at-card);padding:5px 8px;font-size:var(--ui-font-12); }.airtable-map aside { border-inline-start:1px solid var(--at-line);overflow:auto; }.airtable-map aside button { width:100%;min-height:58px;border:0;border-bottom:1px solid var(--at-line);background:transparent;display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px; }.airtable-map aside small { color:var(--at-muted); }
 
 @media (max-width:1280px) {
   .airtable-topbar { grid-template-columns:minmax(170px,1fr) auto minmax(300px,1fr); padding-inline:8px; }
@@ -315,16 +325,16 @@
   .airtable-grid-layout { grid-template-columns:170px minmax(0,1fr); }.airtable-views-panel { width:170px; }.airtable-bottom-actions { inset-inline-start:182px; }.airtable-field-types { grid-template-columns:repeat(3,minmax(0,1fr)); }.airtable-record-layout { grid-template-columns:1fr; }.airtable-record-layout aside { display:none; }.airtable-calendar-grid { grid-template-columns:repeat(7,minmax(82px,1fr)); }
 }
 @media (max-width:620px) {
-  .airtable-topbar { grid-template-columns:minmax(0,1fr) auto; height:88px!important; min-height:88px!important; align-content:start; }.airtable-brand { height:48px; }.airtable-tabs { grid-row:2;grid-column:1/-1;width:100%;min-width:0;height:40px;overflow-x:auto;justify-content:flex-start; }.airtable-tabs button { height:40px;flex:1 0 auto;padding-inline:10px;font-size:11px; }.airtable-top-actions { grid-column:2;height:48px; }.airtable-top-actions .airtable-assistant { width:38px;overflow:hidden;font-size:0; }.airtable-top-actions .airtable-assistant::first-letter { font-size:16px; }.airtable-account-wrap { display:none; }.airtable-body { height:calc(100dvh - 88px); }.airtable-table-tabs { height:36px; }.airtable-view-toolbar { height:40px; }.airtable-view-actions button:nth-of-type(n+3),.airtable-density { display:none; }.airtable-grid-layout { height:calc(100dvh - 164px);grid-template-columns:1fr!important; }.airtable-views-panel { display:none!important; }.airtable-search input { width:92px; }.airtable-search > span { display:none; }.airtable-bottom-actions { inset-inline-start:8px; }.airtable-field-types { grid-template-columns:repeat(2,minmax(0,1fr)); }.airtable-record-modal { height:calc(100dvh - 20px); }.airtable-record-fields label { grid-template-columns:110px minmax(0,1fr); }.airtable-kanban { grid-template-columns:repeat(4,210px); }.airtable-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }.airtable-map { grid-template-columns:1fr; }.airtable-map aside { display:none; }.airtable-assistant-drawer { inset-block:88px 0; }
+  .airtable-topbar { grid-template-columns:minmax(0,1fr) auto; height:88px!important; min-height:88px!important; align-content:start; }.airtable-brand { height:48px; }.airtable-tabs { grid-row:2;grid-column:1/-1;width:100%;min-width:0;height:40px;overflow-x:auto;justify-content:flex-start; }.airtable-tabs button { height:40px;flex:1 0 auto;padding-inline:10px;font-size: 12px; }.airtable-top-actions { grid-column:2;height:48px; }.airtable-top-actions .airtable-assistant { width:38px;overflow:hidden;font-size: 12px; }.airtable-top-actions .airtable-assistant::first-letter { font-size:16px; }.airtable-account-wrap { display:none; }.airtable-body { height:calc(100dvh - 88px); }.airtable-table-tabs { height:36px; }.airtable-view-toolbar { height:40px; }.airtable-view-actions button:nth-of-type(n+3),.airtable-density { display:none; }.airtable-grid-layout { height:calc(100dvh - 164px);grid-template-columns:1fr!important; }.airtable-views-panel { display:none!important; }.airtable-search input { width:92px; }.airtable-search > span { display:none; }.airtable-bottom-actions { inset-inline-start:8px; }.airtable-field-types { grid-template-columns:repeat(2,minmax(0,1fr)); }.airtable-record-modal { height:calc(100dvh - 20px); }.airtable-record-fields label { grid-template-columns:110px minmax(0,1fr); }.airtable-kanban { grid-template-columns:repeat(4,210px); }.airtable-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }.airtable-map { grid-template-columns:1fr; }.airtable-map aside { display:none; }.airtable-assistant-drawer { inset-block:88px 0; }
 }
 
 .airtable-automation-layout { height:calc(100dvh - 150px); display:grid; grid-template-columns:300px minmax(420px,1fr); gap:12px; }
-.automation-list { overflow:auto; }.automation-list .airtable-automation-row.active { background:rgba(0,212,255,.07);border-radius:9px; }
+.automation-list { overflow:auto; }.automation-list .airtable-automation-row.active { background:var(--at-accent-soft);border-radius:9px; }
 .automation-builder { min-height:480px; }.airtable-secondary { height:34px;border:1px solid var(--at-line);border-radius:8px;background:transparent;padding:0 11px;font-size:12px; }
-.airtable-flow-step { min-height:70px;display:grid;grid-template-columns:90px 1fr auto;align-items:center;border:1px solid var(--at-line);border-radius:10px;background:var(--at-surface);padding:10px; }.airtable-flow-step span { color:var(--at-muted);font-size:11px; }.airtable-flow-step strong { font-size:13px; }.airtable-flow-step button { height:30px;border:1px solid var(--at-line);border-radius:7px;background:transparent;font-size:11px; }.airtable-flow-line { width:1px;height:24px;background:var(--at-line);margin-inline:auto; }.airtable-flow-actions { height:56px;display:flex;align-items:flex-end;gap:10px; }.airtable-flow-actions span { color:#55d19b;font-size:12px; }.airtable-run-log { min-height:100px;display:flex;flex-direction:column;gap:7px;border:1px solid var(--at-line);border-radius:10px;padding:12px; }.airtable-run-log span { color:var(--at-muted);font-size:12px; }
-.airtable-inbox aside button.active { background:rgba(0,212,255,.08); }.airtable-internal-note { margin:0 8px 8px;padding:7px 9px;border-radius:8px;background:rgba(255,199,102,.08);color:#ffc766;font-size:11px; }
+.airtable-flow-step { min-height:70px;display:grid;grid-template-columns:90px 1fr auto;align-items:center;border:1px solid var(--at-line);border-radius:10px;background:var(--at-surface);padding:10px; }.airtable-flow-step span { color:var(--at-muted);font-size: 12px; }.airtable-flow-step strong { font-size:13px; }.airtable-flow-step button { height:30px;border:1px solid var(--at-line);border-radius:7px;background:transparent;font-size: 12px; }.airtable-flow-line { width:1px;height:24px;background:var(--at-line);margin-inline:auto; }.airtable-flow-actions { height:56px;display:flex;align-items:flex-end;gap:10px; }.airtable-flow-actions span { color:var(--at-accent);font-size:12px; }.airtable-run-log { min-height:100px;display:flex;flex-direction:column;gap:7px;border:1px solid var(--at-line);border-radius:10px;padding:12px; }.airtable-run-log span { color:var(--at-muted);font-size:12px; }
+.airtable-inbox aside button.active { background:var(--at-accent-soft); }.airtable-internal-note { margin:0 8px 8px;padding:7px 9px;border-radius:8px;background:var(--at-card);color:var(--at-text);font-size: 12px; }
 .airtable-chart-grid { display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;margin-top:12px; }.airtable-chart-grid svg { width:100%;height:180px; }
-.airtable-form-fields { display:flex;flex-direction:column;gap:5px; }.airtable-form-fields label { display:grid!important;grid-template-columns:24px 1fr auto 24px;align-items:center!important;flex-direction:unset!important; }.airtable-form-fields label button { height:26px;border:0;border-radius:6px;background:var(--at-surface);color:var(--at-muted);font-size:10px; }
+.airtable-form-fields { display:flex;flex-direction:column;gap:5px; }.airtable-form-fields label { display:grid!important;grid-template-columns:24px 1fr auto 24px;align-items:center!important;flex-direction:unset!important; }.airtable-form-fields label button { height:26px;border:0;border-radius:6px;background:var(--at-surface);color:var(--at-muted);font-size: 12px; }
 @media (max-width:900px) {.airtable-automation-layout { grid-template-columns:260px minmax(360px,1fr); }.airtable-chart-grid { grid-template-columns:1fr 220px; }}
 @media (max-width:620px) {.airtable-automation-layout { height:auto;grid-template-columns:1fr; }.automation-list { max-height:220px; }.airtable-chart-grid { grid-template-columns:1fr; }.airtable-donut { width:120px;height:120px; }.airtable-flow-step { grid-template-columns:70px 1fr; }.airtable-flow-step button { display:none; }}
 
@@ -371,11 +381,11 @@
   unicode-bidi:isolate;
   font-variant-numeric:tabular-nums;
 }
-.airtable-grid input[type="number"], .airtable-grid input[type="date"] { text-align:left; }
+.airtable-grid input[type="number"], .airtable-grid input[type="date"] { text-align: start; }
 .airtable-bottom-actions { position:sticky; z-index:6; bottom:2px; inset-inline-start:auto; align-self:flex-start; margin:0 10px 2px; }
-.airtable-bulk-bar { position:sticky; bottom:4px; left:auto; transform:none; align-self:center; margin:4px; }
-.airtable-data .airtable-grid-layout .airtable-bottom-actions { position:sticky; bottom:4px; left:10px; }
-.airtable-data .airtable-grid-layout .airtable-bulk-bar { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); }
+.airtable-bulk-bar { position:sticky; bottom:4px; inset-inline-end:auto; transform:none; align-self:center; margin:4px; }
+.airtable-data .airtable-grid-layout .airtable-bottom-actions { position:sticky; bottom:4px; inset-inline-end:10px; }
+.airtable-data .airtable-grid-layout .airtable-bulk-bar { position:absolute; bottom:8px; inset-inline-end:50%; transform:translateX(-50%); }
 .airtable-grid-row input[type="checkbox"] { width:16px!important; height:16px!important; }
 .airtable-grid-row [role="cell"] input[type="checkbox"] { width:16px!important; height:16px!important; }
 .airtable-toolbar-popover { z-index:40; }
@@ -391,15 +401,15 @@
 @media (max-width:620px) {
   .airtable-topbar { height:48px!important; min-height:48px!important; flex-basis:48px; display:grid; grid-template-columns:30px minmax(0,1fr) 112px; gap:2px; padding-inline:4px; align-content:center; }
   .airtable-brand { height:42px; min-width:0; gap:3px; }
-  .airtable-logo { width:25px; height:25px; flex:0 0 25px; font-size:10px; }
+  .airtable-logo { width:25px; height:25px; flex:0 0 25px; font-size: 12px; }
   .airtable-base-name { display:none; }
   .airtable-tabs { grid-row:auto; grid-column:auto; width:100%; height:42px!important; min-width:0!important; overflow:hidden; justify-content:stretch!important; gap:0; }
-  .airtable-tabs button { height:42px; flex:1 1 0; min-width:0; padding-inline:1px; font-size:9px; }
+  .airtable-tabs button { height:42px; flex:1 1 0; min-width:0; padding-inline:1px; font-size: 12px; }
   .airtable-top-actions { grid-column:auto; height:42px; min-width:0; gap:1px; justify-self:end; }
   .airtable-top-actions .airtable-save, .airtable-top-actions .airtable-icon[title="تراجع Ctrl+Z"], .airtable-top-actions .airtable-icon[title="إعادة"], .airtable-account-wrap { display:none; }
-  .airtable-top-actions .airtable-assistant { width:34px; min-height:30px; overflow:hidden; font-size:0; padding:0; }
+  .airtable-top-actions .airtable-assistant { width:34px; min-height:30px; overflow:hidden; font-size: 12px; padding:0; }
   .airtable-top-actions .airtable-assistant svg { flex:0 0 auto; }
-  .airtable-share { display:block; min-height:30px; height:30px; padding:0 7px; font-size:10px; }
+  .airtable-share { display:block; min-height:30px; height:30px; padding:0 7px; font-size: 12px; }
   .airtable-body { height:auto; }
   .airtable-grid-layout { height:auto; grid-template-columns:minmax(0,1fr)!important; }
   .airtable-views-panel { display:none!important; }
@@ -411,14 +421,14 @@
 
 .airtable-topbar nav.airtable-tabs { display:flex; flex-direction:row; flex-wrap:nowrap; align-items:center; }
 .airtable-topbar .airtable-tabs button { align-self:center; white-space:nowrap; }
-.airtable-grid-header .airtable-toolbar-popover { top:32px; }
+
 .airtable-data { position:relative; }
 .airtable-grid-layout { min-height:0; }
 .airtable-grid-wrap { position:relative; padding-bottom:48px; }
 .airtable-summary-row { min-height:38px; }
 .airtable-grid-layout { position:relative; }
-.airtable-bottom-actions { position:absolute; z-index:6; left:10px; bottom:88px; margin:0; }
-.airtable-data .airtable-grid-layout .airtable-bottom-actions { position:absolute; left:10px; bottom:88px; }
+.airtable-bottom-actions { position:absolute; z-index:6; inset-inline-end:10px; bottom:88px; margin:0; }
+.airtable-data .airtable-grid-layout .airtable-bottom-actions { position:absolute; inset-inline-end:10px; bottom:88px; }
 .airtable-bulk-bar { bottom:48px; }
 .airtable-view-toolbar { flex:0 0 40px; min-width:0; }
 .airtable-view-actions { min-width:0; flex-wrap:nowrap; }
@@ -431,20 +441,20 @@
 .airtable-grid-row.airtable-add-row > button { grid-column:1/-1; }
 .airtable-workspace.with-assistant { min-width:0; }
 .airtable-assistant-drawer { flex-shrink:0; }
-.airtable-app { --status-blue:#4884ff; --status-cyan:#00d4ff; --status-violet:#997bff; --status-green:#34d399; --status-amber:#ffb547; }
+.airtable-app { --status-blue:var(--accent); --status-cyan:var(--accent); --status-violet:var(--accent); --status-green:var(--accent); --status-amber:var(--accent); }
 .airtable-grid { min-height:100%; display:flex; flex-direction:column; align-items:stretch; }
 .airtable-grid-row { flex:0 0 auto; }
 .airtable-summary-row { margin-top:auto; }
 .airtable-summary-cell { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:4px; }
 .airtable-summary-cell select { min-width:0; max-width:100%; flex:1; }
-.airtable-summary-cell output { white-space:nowrap; color:var(--at-muted); font-size:10px; padding-inline:4px; }
-.airtable-data .airtable-grid-layout .airtable-bottom-actions { bottom:4px; left:10px; }
+.airtable-summary-cell output { white-space:nowrap; color:var(--at-muted); font-size: 12px; padding-inline:4px; }
+.airtable-data .airtable-grid-layout .airtable-bottom-actions { bottom:4px; inset-inline-end:10px; }
 .airtable-bottom-actions { width:max-content; max-width:calc(100% - 20px); margin:0 10px 4px; }
 .airtable-summary-cell select option[value=""] { color:var(--at-muted); }
 .airtable-tag-list { display:flex; align-items:center; gap:3px; overflow:hidden; }
-.airtable-tag-list i, .airtable-relation-pill { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-radius:999px; background:rgba(153,123,255,.14); color:#ad9cff; padding:3px 7px; font-size:10px; font-style:normal; }
-.airtable-attachment { color:var(--at-accent); font-size:11px; }
-.airtable-formula-error { color:#e9a35a; font-size:10px; }
+.airtable-tag-list i, .airtable-relation-pill { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-radius:6px; background:var(--at-accent-soft); color:var(--at-accent); padding:3px 7px; font-size: 12px; font-style:normal; }
+.airtable-attachment { color:var(--at-accent); font-size: 12px; }
+.airtable-formula-error { color:var(--at-accent); font-size: 12px; }
 .airtable-tab-panel { display:flex; flex:1 1 0; min-width:0; min-height:0; overflow:hidden; }
 .airtable-tab-panel[hidden] { display:none; }
 .airtable-tab-panel > .airtable-simple-tab { flex:1 1 0; min-width:0; }
@@ -452,7 +462,7 @@
 .airtable-new-automation { display:flex; align-items:center; gap:7px; margin-bottom:12px; }
 .airtable-new-automation input { width:min(320px,50vw); height:36px; border:1px solid var(--at-line); border-radius:8px; background:var(--at-surface); color:var(--at-text); padding:0 9px; }
 .airtable-new-automation .airtable-primary, .airtable-new-automation .airtable-secondary { height:34px; }
-.airtable-integration .status-dot.connected { background:#55d19b; box-shadow:0 0 0 4px rgba(85,209,155,.13); }
+.airtable-integration .status-dot.connected { background:var(--at-accent); box-shadow:none; }
 .airtable-data .airtable-grid-layout .airtable-bulk-bar { bottom:44px; }
 
 @media (max-width:620px) {
@@ -461,8 +471,8 @@
   .airtable-top-actions .airtable-share { display:block; }
   .airtable-grid-layout { height:auto; grid-template-columns:minmax(0,1fr)!important; }
   .airtable-views-panel { display:none!important; }
-  .airtable-bottom-actions { bottom:88px; left:6px; inset-inline-start:auto; }
-  .airtable-data .airtable-grid-layout .airtable-bottom-actions { bottom:88px; left:6px; }
+  .airtable-bottom-actions { bottom:88px; inset-inline-end:6px; inset-inline-start:auto; }
+  .airtable-data .airtable-grid-layout .airtable-bottom-actions { bottom:88px; inset-inline-end:6px; }
   .airtable-assistant-drawer { flex-basis:0; width:0; }
   .airtable-workspace.with-assistant .airtable-body { display:none; }
   .airtable-workspace.with-assistant .airtable-assistant-drawer { flex:1 1 100%; width:100%; }
@@ -561,31 +571,31 @@
   z-index: 1;
   background: var(--at-surface);
 }
-.airtable-grid-row > :nth-child(1), .airtable-grid-header > :nth-child(1) { right: 0; }
-.airtable-grid-row > :nth-child(2), .airtable-grid-header > :nth-child(2) { right: 42px; }
-.airtable-grid-row > :nth-child(3), .airtable-grid-header > :nth-child(3) { right: 76px; }
+.airtable-grid-row > :nth-child(1), .airtable-grid-header > :nth-child(1) { inset-inline-start: 0; }
+.airtable-grid-row > :nth-child(2), .airtable-grid-header > :nth-child(2) { inset-inline-start: 42px; }
+.airtable-grid-row > :nth-child(3), .airtable-grid-header > :nth-child(3) { inset-inline-start: 76px; }
 .airtable-grid-header > :nth-child(-n+3) { position: sticky; z-index: 3; background: var(--at-surface); }
 .airtable-row-actions { position: relative; display: grid; place-items: center; }
-.airtable-row-actions .field-menu { top: 26px; left: 0; right: auto; }
-.airtable-column-resize { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: 5px; border: 0; background: transparent; cursor: col-resize; padding: 0; }
+.airtable-row-actions .field-menu { top: 26px; inset-inline-end: 0; inset-inline-start: auto; }
+.airtable-column-resize { position: absolute; z-index: 5; top: 0; bottom: 0; inset-inline-end: 0; width: 5px; border: 0; background: transparent; cursor: col-resize; padding: 0; }
 .airtable-column-resize:hover { background: var(--at-accent); }
-.airtable-inline-select { max-width: calc(100% - 8px); border: 0; border-radius: 99px; background: rgba(72,132,255,.14); color: var(--at-text); padding: 3px 8px; font-size: 11px; }
+.airtable-inline-select { max-width: calc(100% - 8px); border: 0; border-radius: 6px; background: var(--at-accent-soft); color: var(--at-text); padding: 3px 8px; font-size: 12px; }
 .airtable-inline-select[multiple] { height: 26px; min-height: 26px; border-radius: 6px; }
 .airtable-inline-select option { background: var(--at-card); color: var(--at-text); }
 .airtable-cell-editor { display: flex; flex: 1 1 0; min-width: 0; align-items: center; }
 .airtable-cell-editor { position: relative; }
 .airtable-cell-editor input { flex: 1 1 0; width: 0; }
-.airtable-cell-editor .airtable-cell-percent { position: absolute; left: 8px; bottom: 3px; height: 2px; max-width: calc(100% - 16px); background: var(--at-accent); opacity: .6; pointer-events: none; }
-.airtable-cell-editor a { flex: 0 0 auto; color: var(--at-muted); text-decoration: none; padding-inline: 4px; font-size: 10px; }
-.airtable-computed-note { border: 1px solid var(--at-line); border-radius: 7px; background: var(--at-surface); color: var(--at-muted); padding: 8px; font-size: 11px; }
+.airtable-cell-editor .airtable-cell-percent { position: absolute; inset-inline-end: 8px; bottom: 3px; height: 2px; max-width: calc(100% - 16px); background: var(--at-accent); opacity: .6; pointer-events: none; }
+.airtable-cell-editor a { flex: 0 0 auto; color: var(--at-muted); text-decoration: none; padding-inline: 4px; font-size: 12px; }
+.airtable-computed-note { border: 1px solid var(--at-line); border-radius: 7px; background: var(--at-surface); color: var(--at-muted); padding: 8px; font-size: 12px; }
 .airtable-calendar-grid > div.outside-month { opacity: .48; }
 .airtable-calendar-grid button.airtable-calendar-day { width: 28px; height: 24px; margin: 0; background: transparent; color: var(--at-muted); text-align: center; font-variant-numeric: tabular-nums; }
 .airtable-data .airtable-grid-layout .airtable-bottom-actions {
   position: absolute;
   z-index: 4;
-  right: auto;
+  inset-inline-start: auto;
   bottom: 4px;
-  left: 10px;
+  inset-inline-end: 10px;
   margin: 0;
 }
 .airtable-bottom-actions { width: max-content; max-width: calc(100% - 20px); }
@@ -595,18 +605,18 @@
 .airtable-grid-header button:disabled, .airtable-toolbar-popover button:disabled { cursor: not-allowed; opacity: .45; }
 .airtable-percent { position: relative; display: inline-flex; align-items: center; gap: 6px; direction: ltr; }
 .airtable-percent i { height: 6px; width: 42px; border-radius: 99px; background: var(--at-accent); }
-.airtable-user-pill { color: var(--at-muted); font-size: 11px; }
-.airtable-field-button { height: 26px; border: 0; border-radius: 6px; background: var(--at-accent); color: #04101e; padding: 0 9px; font-size: 11px; }
+.airtable-user-pill { color: var(--at-muted); font-size: 12px; }
+.airtable-field-button { height: 26px; border: 0; border-radius: 6px; background: var(--at-accent); color: var(--ui-color-on-accent); padding: 0 9px; font-size: 12px; }
 .airtable-attachment { border: 0; background: transparent; cursor: pointer; }
 .airtable-attachment a { color: inherit; text-decoration: none; }
 .airtable-color-picker { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 8px; font-size: 12px; }
 .airtable-color-picker input { width: 30px; height: 24px; border: 0; background: transparent; padding: 0; }
 .airtable-gantt, .airtable-hierarchy-list, .airtable-view-form { min-width: 0; overflow: auto; padding: 18px; }
 .airtable-gantt header, .airtable-hierarchy-list header { min-height: 42px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--at-line); }
-.airtable-gantt > button { position: relative; width: 100%; height: 48px; display: grid; grid-template-columns: 180px 1fr 130px; align-items: center; border: 0; border-bottom: 1px solid var(--at-line); background: transparent; text-align: right; }
-.airtable-gantt > button i { position: absolute; height: 18px; border-radius: 6px; background: rgba(0,212,255,.24); }
+.airtable-gantt > button { position: relative; width: 100%; height: 48px; display: grid; grid-template-columns: 180px 1fr 130px; align-items: center; border: 0; border-bottom: 1px solid var(--at-line); background: transparent; text-align: start; }
+.airtable-gantt > button i { position: absolute; height: 18px; border-radius: 6px; background: var(--at-accent-soft); }
 .airtable-gantt > button small { z-index: 1; direction: ltr; color: var(--at-muted); }
-.airtable-hierarchy-list > button { width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid var(--at-line); background: transparent; text-align: right; }
+.airtable-hierarchy-list > button { width: 100%; min-height: 38px; display: flex; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid var(--at-line); background: transparent; text-align: start; }
 .airtable-hierarchy-list > button small { margin-inline-start: auto; color: var(--at-muted); }
 .airtable-hierarchy-list > button span { color: var(--at-muted); }
 .airtable-view-form { width: min(620px, 100%); align-self: start; margin: 18px auto; border: 1px solid var(--at-line); border-radius: 12px; background: var(--at-card); }
@@ -621,26 +631,26 @@
   border: 1px solid var(--at-line);
   border-radius: 14px;
   background: var(--at-card);
-  box-shadow: 0 24px 70px rgba(0,0,0,.45);
+  box-shadow: var(--shadow-pop);
   padding: 16px;
 }
 .airtable-base-home > header { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--at-line); padding-bottom: 12px; }
-.airtable-base-home > header p { margin: 5px 0 0; color: var(--at-muted); font-size: 11px; }
+.airtable-base-home > header p { margin: 5px 0 0; color: var(--at-muted); font-size: 12px; }
 .airtable-base-home > header button { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--at-muted); }
 .airtable-workspace-select { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; color: var(--at-muted); font-size: 12px; }
 .airtable-workspace-select select { min-width: 180px; height: 34px; border: 1px solid var(--at-line); border-radius: 7px; background: var(--at-surface); color: var(--at-text); padding: 0 8px; }
 .airtable-base-list { display: flex; flex-direction: column; gap: 7px; }
 .airtable-base-list article { display: flex; align-items: center; gap: 8px; min-height: 58px; border: 1px solid var(--at-line); border-radius: 9px; padding: 6px; }
 .airtable-base-list article.active { border-color: var(--at-accent); }
-.airtable-base-select { flex: 1; min-width: 0; display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--at-text); text-align: right; }
-.airtable-base-select > span { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: #04101e; }
-.airtable-base-select small { color: var(--at-muted); font-size: 10px; }
+.airtable-base-select { flex: 1; min-width: 0; display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--at-text); text-align: start; }
+.airtable-base-select > span { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--ui-color-on-accent); }
+.airtable-base-select small { color: var(--at-muted); font-size: 12px; }
 .airtable-base-list article > label input { width: 28px; height: 24px; border: 0; background: transparent; padding: 0; }
 .airtable-base-list article > button:not(.airtable-base-select) { width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--at-muted); }
 .airtable-base-home > footer { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
 .airtable-base-home > footer button:not(.airtable-primary) { min-height: 36px; border: 1px solid var(--at-line); border-radius: 8px; background: transparent; color: var(--at-text); padding: 0 10px; }
 .airtable-empty-table { display:grid;place-content:center;justify-items:center;gap:12px;min-height:calc(100vh - 124px);padding:24px;text-align:center;color:var(--at-muted); }
-.airtable-empty-table h2 { margin:0;color:var(--at-text);font-size:20px;font-weight:650; }
+.airtable-empty-table h2 { margin:0;color:var(--at-text);font-size:20px;font-weight:600; }
 .airtable-empty-table p { margin:0;max-width:360px;line-height:1.7; }
 .airtable-base-home article select { width: 34px; height: 30px; border: 1px solid var(--at-line); border-radius: 7px; background: var(--at-surface); color: var(--at-text); }
 
@@ -652,17 +662,17 @@
   }
   .airtable-brand { gap: 3px; }
   .airtable-logo { flex: 0 0 24px; width: 24px; height: 24px; }
-  .airtable-base-name { max-width: 48px; padding-inline: 2px; font-size: 10px; }
+  .airtable-base-name { max-width: 48px; padding-inline: 2px; font-size: 12px; }
   .airtable-topbar > nav.airtable-tabs { gap: 0; }
-  .airtable-topbar > nav.airtable-tabs button { padding-inline: 3px; font-size: 10px; }
+  .airtable-topbar > nav.airtable-tabs button { padding-inline: 3px; font-size: 12px; }
   .airtable-top-actions { justify-self: end; gap: 0; }
   .airtable-top-actions .airtable-save,
   .airtable-top-actions > .airtable-icon:nth-of-type(1),
   .airtable-top-actions > .airtable-icon:nth-of-type(2),
   .airtable-account-wrap { display: none; }
-  .airtable-top-actions .airtable-assistant { width: 30px; min-width: 30px; padding: 0; overflow: hidden; font-size: 0; }
-  .airtable-top-actions .airtable-assistant::first-letter { font-size: 15px; }
-  .airtable-top-actions .airtable-share { display: block; min-height: 28px; padding-inline: 5px; font-size: 10px; }
+  .airtable-top-actions .airtable-assistant { width: 30px; min-width: 30px; padding: 0; overflow: hidden; font-size: 12px; }
+  .airtable-top-actions .airtable-assistant::first-letter { font-size: 16px; }
+  .airtable-top-actions .airtable-share { display: block; min-height: 28px; padding-inline: 5px; font-size: 12px; }
   .airtable-views-panel { display: none !important; }
   .airtable-grid-layout { grid-template-columns: minmax(0, 1fr) !important; }
   .airtable-search { min-width: 0; }
@@ -679,137 +689,126 @@
 .airtable-interfaces-heading p { margin:4px 0 0; color:var(--at-muted); font-size:12px; }
 .airtable-interfaces-heading > span { color:var(--at-muted); font-size:12px; }
 .airtable-interface-workspace { min-height:560px; display:grid; grid-template-columns:280px minmax(0,1fr); border:1px solid var(--at-line); border-radius:12px; overflow:hidden; background:var(--at-card); }
-.airtable-interface-sidebar { max-height:calc(100dvh - 180px); overflow:auto; border-left:1px solid var(--at-line); background:var(--at-surface); }
+.airtable-interface-sidebar { max-height:calc(100dvh - 180px); overflow:auto; border-inline-end:1px solid var(--at-line); background:var(--at-surface); }
 .airtable-interface-create { display:flex; flex-direction:column; gap:10px; padding:13px; border-bottom:1px solid var(--at-line); }
-.airtable-interface-create > label { display:flex; flex-direction:column; gap:5px; color:var(--at-muted); font-size:11px; }
+.airtable-interface-create > label { display:flex; flex-direction:column; gap:5px; color:var(--at-muted); font-size: 12px; }
 .airtable-interface-create input:not([type="checkbox"]),.airtable-interface-create select,.airtable-interface-filters input,.airtable-interface-filters select,.airtable-interface-form input { min-width:0; height:34px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-card); color:var(--at-text); padding:0 8px; }
 .airtable-interface-create fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 8px; border:1px solid var(--at-line); border-radius:8px; padding:8px; }
-.airtable-interface-create legend { color:var(--at-muted); font-size:10px; }
-.airtable-interface-create fieldset label { display:flex; align-items:center; gap:5px; font-size:11px; }
-.airtable-interface-create > button,.airtable-interface-toolbar > button,.airtable-interface-actions button,.airtable-interface-form button { min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:7px; background:var(--at-accent); color:#04101e; padding:0 10px; font-size:12px; font-weight:700; }
+.airtable-interface-create legend { color:var(--at-muted); font-size: 12px; }
+.airtable-interface-create fieldset label { display:flex; align-items:center; gap:5px; font-size: 12px; }
+.airtable-interface-create > button,.airtable-interface-toolbar > button,.airtable-interface-actions button,.airtable-interface-form button { min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:7px; background:var(--at-accent); color:var(--ui-color-on-accent); padding:0 10px; font-size:12px; font-weight: 600; }
 .airtable-interface-sidebar nav { display:flex; flex-direction:column; padding:8px; }
-.airtable-interface-sidebar nav > button { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-height:46px; border:0; border-radius:7px; background:transparent; color:var(--at-text); padding:8px; text-align:right; }
-.airtable-interface-sidebar nav > button.active { background:rgba(0,212,255,.1); }
-.airtable-interface-sidebar nav > button small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-sidebar nav > button { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-height:46px; border:0; border-radius:7px; background:transparent; color:var(--at-text); padding:8px; text-align: start; }
+.airtable-interface-sidebar nav > button.active { background:var(--at-accent-soft); }
+.airtable-interface-sidebar nav > button small { color:var(--at-muted); font-size: 12px; }
 .airtable-interface-canvas { min-width:0; max-height:calc(100dvh - 180px); overflow:auto; }
 .airtable-interface-placeholder { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--at-muted); text-align:center; }
 .airtable-interface-placeholder h2 { margin:10px 0 4px; color:var(--at-text); font-size:16px; }
 .airtable-interface-placeholder p { margin:0; font-size:12px; }
 .airtable-interface-toolbar { position:sticky; top:0; z-index:2; min-height:46px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--at-line); background:var(--at-surface); padding:5px 12px; }
 .airtable-interface-toolbar > div { display:flex; align-items:center; gap:10px; }
-.airtable-interface-toolbar > div > span { border:1px solid var(--at-line); border-radius:12px; color:var(--at-muted); padding:3px 8px; font-size:10px; }
+.airtable-interface-toolbar > div > span { border:1px solid var(--at-line); border-radius:12px; color:var(--at-muted); padding:3px 8px; font-size: 12px; }
 .airtable-interface-toolbar > button { min-height:30px; }
 .airtable-interface-page { padding:18px; }
 .airtable-interface-page-title { margin-bottom:12px; }
-.airtable-interface-page-title > span { color:var(--at-muted); font-size:10px; }
-.airtable-interface-page-title h2 { margin:4px 0; font-size:18px; }
+.airtable-interface-page-title > span { color:var(--at-muted); font-size: 12px; }
+.airtable-interface-page-title h2 { margin:4px 0; font-size: 16px; }
 .airtable-interface-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
 .airtable-interface-filters > label:first-child { flex:1 1 200px; display:flex; align-items:center; gap:6px; color:var(--at-muted); }
 .airtable-interface-filters > label:first-child input { flex:1; }
-.airtable-interface-filters > label:not(:first-child) { display:flex; align-items:center; gap:6px; color:var(--at-muted); font-size:11px; }
+.airtable-interface-filters > label:not(:first-child) { display:flex; align-items:center; gap:6px; color:var(--at-muted); font-size: 12px; }
 .airtable-interface-filters input,.airtable-interface-filters select { max-width:220px; }
 .airtable-interface-records { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; }
 .airtable-interface-record { min-width:0; border:1px solid var(--at-line); border-radius:9px; background:var(--at-surface); padding:10px; }
 .airtable-interface-record > div { display:flex; flex-direction:column; gap:3px; padding:3px 0; overflow-wrap:anywhere; }
-.airtable-interface-record small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-record small { color:var(--at-muted); font-size: 12px; }
 .airtable-interface-record span { font-size:12px; }
 .airtable-interface-dashboard { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .airtable-interface-kpi,.airtable-interface-chart { min-width:0; border:1px solid var(--at-line); border-radius:10px; background:var(--at-surface); padding:12px; }
 .airtable-interface-kpi { display:flex; flex-direction:column; gap:8px; }
-.airtable-interface-kpi small,.airtable-interface-chart h3 { margin:0; color:var(--at-muted); font-size:11px; font-weight:500; }
-.airtable-interface-kpi strong { font-size:26px; }
+.airtable-interface-kpi small,.airtable-interface-chart h3 { margin:0; color:var(--at-muted); font-size: 12px; font-weight:500; }
+.airtable-interface-kpi strong { font-size: 20px; }
 .airtable-interface-chart svg { display:block; width:100%; max-height:170px; overflow:visible; color:var(--at-text); }
-.airtable-interface-chart ul { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 0; padding:0; list-style:none; color:var(--at-muted); font-size:10px; }
+.airtable-interface-chart ul { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 0; padding:0; list-style:none; color:var(--at-muted); font-size: 12px; }
 .airtable-interface-chart li { display:flex; align-items:center; gap:4px; }
 .airtable-interface-chart li i { width:7px; height:7px; border-radius:50%; }
 .airtable-interface-overview > strong { display:block; margin-bottom:8px; }
 .airtable-interface-sequence { display:flex; flex-direction:column; gap:9px; }
 .airtable-interface-sequence article { display:grid; grid-template-columns:minmax(120px,.5fr) minmax(0,1fr); gap:8px; }
-.airtable-interface-sequence time { align-self:start; color:var(--at-muted); font-size:10px; direction:ltr; text-align:right; }
+.airtable-interface-sequence time { align-self:start; color:var(--at-muted); font-size: 12px; direction:ltr; text-align: start; }
 .airtable-interface-form { max-width:540px; display:grid; gap:10px; }
 .airtable-interface-form label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
 .airtable-interface-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
 .airtable-interface-actions button:nth-child(2) { border:1px solid var(--at-line); background:var(--at-surface); color:var(--at-text); font-weight:500; }
-.airtable-interface-chart-caption { display:flex; align-items:center; gap:5px; margin-top:8px; color:var(--at-muted); font-size:10px; }
+.airtable-interface-chart-caption { display:flex; align-items:center; gap:5px; margin-top:8px; color:var(--at-muted); font-size: 12px; }
 .airtable-interface-kanban,.airtable-interface-calendar { display:grid; grid-auto-columns:minmax(240px,1fr); grid-auto-flow:column; gap:9px; overflow:auto; }
 .airtable-interface-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:9px; }
 .airtable-interface-kanban > section,.airtable-interface-calendar > section { min-width:0; border:1px solid var(--at-line); border-radius:9px; background:var(--at-surface); padding:9px; }
 .airtable-interface-kanban h3,.airtable-interface-calendar h3 { display:flex; align-items:center; justify-content:space-between; margin:0 0 8px; font-size:12px; }
-.airtable-interface-kanban h3 small { color:var(--at-muted); font-size:10px; }
+.airtable-interface-kanban h3 small { color:var(--at-muted); font-size: 12px; }
 .airtable-interface-review nav { display:flex; align-items:center; gap:8px; margin-bottom:9px; }
-.airtable-interface-review nav button { min-height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-surface); padding:0 8px; font-size:10px; }
+.airtable-interface-review nav button { min-height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-surface); padding:0 8px; font-size: 12px; }
 .airtable-interface-review nav button:disabled { opacity:.4; }
-.airtable-interface-review nav span { color:var(--at-muted); font-size:10px; }
+.airtable-interface-review nav span { color:var(--at-muted); font-size: 12px; }
 @media (max-width:760px) {
   .airtable-interface-workspace { grid-template-columns:1fr; }
-  .airtable-interface-sidebar { max-height:340px; border-left:0; border-bottom:1px solid var(--at-line); }
+  .airtable-interface-sidebar { max-height:340px; border-inline-end:0; border-bottom:1px solid var(--at-line); }
   .airtable-interface-sidebar nav { max-height:150px; overflow:auto; }
   .airtable-interface-canvas { max-height:none; min-height:360px; }
   .airtable-interface-dashboard { grid-template-columns:1fr; }
   .airtable-interfaces-builder { padding:12px 10px 36px; }
 }
-.airtable-api-docs { width:min(940px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); display:flex; flex-direction:column; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); box-shadow:0 24px 70px rgba(0,0,0,.45); }
+.airtable-api-docs { width:min(940px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); display:flex; flex-direction:column; border:1px solid var(--at-line); border-radius:14px; background:var(--at-card); box-shadow: var(--shadow-pop); }
 .airtable-api-docs > header { min-height:58px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--at-line); padding:8px 14px; }
 .airtable-api-docs > header > div { display:flex; align-items:center; gap:9px; }
-.airtable-api-docs > header h2 { margin:0; font-size:15px; }
-.airtable-api-docs > header p { margin:3px 0 0; color:var(--at-muted); font-size:10px; }
+.airtable-api-docs > header h2 { margin:0; font-size: 16px; }
+.airtable-api-docs > header p { margin:3px 0 0; color:var(--at-muted); font-size: 12px; }
 .airtable-api-docs > header > button { width:32px; height:32px; border:0; border-radius:7px; background:transparent; color:var(--at-muted); }
 .airtable-api-docs-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; overflow:auto; padding:12px; }
 .airtable-api-docs-body > section { min-width:0; border:1px solid var(--at-line); border-radius:10px; background:var(--at-surface); padding:12px; }
 .airtable-api-docs-body > section:first-child { grid-column:1/-1; }
 .airtable-api-docs-body h3 { display:flex; align-items:center; gap:6px; margin:0 0 8px; font-size:13px; }
-.airtable-api-docs-body h4 { display:flex; align-items:center; gap:6px; margin:10px 0 5px; font-size:11px; }
-.airtable-api-docs-body p { color:var(--at-muted); font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
-.airtable-api-docs-body code { font-family:Consolas,monospace; direction:ltr; unicode-bidi:isolate; color:var(--at-accent); font-size:10px; overflow-wrap:anywhere; }
+.airtable-api-docs-body h4 { display:flex; align-items:center; gap:6px; margin:10px 0 5px; font-size: 12px; }
+.airtable-api-docs-body p { color:var(--at-muted); font-size: 12px; line-height:1.6; overflow-wrap:anywhere; }
+.airtable-api-docs-body code { font-family: var(--ui-font-family); direction:ltr; unicode-bidi:isolate; color:var(--at-accent); font-size: 12px; overflow-wrap:anywhere; }
 .airtable-api-docs-body pre { max-width:100%; overflow:auto; border:1px solid var(--at-line); border-radius:7px; background:var(--at-bg); padding:9px; white-space:pre-wrap; }
-.airtable-api-docs-body > section > label { display:flex; align-items:center; gap:8px; color:var(--at-muted); font-size:11px; }
+.airtable-api-docs-body > section > label { display:flex; align-items:center; gap:8px; color:var(--at-muted); font-size: 12px; }
 .airtable-api-docs-body > section > label select { height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-card); color:var(--at-text); padding:0 6px; }
 .airtable-api-id-map,.airtable-api-token-list { display:flex; flex-direction:column; gap:5px; margin:8px 0; padding:0; list-style:none; }
-.airtable-api-id-map li { display:flex; justify-content:space-between; gap:10px; padding:4px 0; border-bottom:1px solid var(--at-line); font-size:10px; }
+.airtable-api-id-map li { display:flex; justify-content:space-between; gap:10px; padding:4px 0; border-bottom:1px solid var(--at-line); font-size: 12px; }
 .airtable-api-create { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
-.airtable-api-create > input:not([type="checkbox"]),.airtable-api-create > select { flex:1 1 130px; min-width:0; height:32px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-card); color:var(--at-text); padding:0 8px; font-size:11px; }
-.airtable-api-create > label { display:flex; align-items:center; gap:4px; white-space:nowrap; color:var(--at-muted); font-size:10px; }
-.airtable-api-create > button,.airtable-api-token-list > li > button,.airtable-delivery-log article > button,.airtable-api-token-once button { min-height:30px; display:inline-flex; align-items:center; justify-content:center; gap:5px; border:1px solid var(--at-line); border-radius:6px; background:transparent; color:var(--at-text); padding:0 8px; font-size:10px; }
+.airtable-api-create > input:not([type="checkbox"]),.airtable-api-create > select { flex:1 1 130px; min-width:0; height:32px; border:1px solid var(--at-line); border-radius:7px; background:var(--at-card); color:var(--at-text); padding:0 8px; font-size: 12px; }
+.airtable-api-create > label { display:flex; align-items:center; gap:4px; white-space:nowrap; color:var(--at-muted); font-size: 12px; }
+.airtable-api-create > button,.airtable-api-token-list > li > button,.airtable-delivery-log article > button,.airtable-api-token-once button { min-height:30px; display:inline-flex; align-items:center; justify-content:center; gap:5px; border:1px solid var(--at-line); border-radius:6px; background:transparent; color:var(--at-text); padding:0 8px; font-size: 12px; }
 .airtable-api-token-list > li { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--at-line); padding:7px 0; }
 .airtable-api-token-list > li > div { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
-.airtable-api-token-list strong { font-size:11px; }
-.airtable-api-token-list small { color:var(--at-muted); font-size:9px; }
+.airtable-api-token-list strong { font-size: 12px; }
+.airtable-api-token-list small { color:var(--at-muted); font-size: 12px; }
 .airtable-api-token-list code { display:block; max-width:100%; }
 .airtable-api-token-once { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; margin-top:9px; border:1px solid var(--at-accent); border-radius:8px; padding:9px; }
-.airtable-api-token-once strong { grid-column:1/-1; font-size:11px; }
+.airtable-api-token-once strong { grid-column:1/-1; font-size: 12px; }
 .airtable-api-token-once input { min-width:0; height:30px; border:1px solid var(--at-line); border-radius:6px; background:var(--at-bg); color:var(--at-text); padding:0 7px; font:10px Consolas,monospace; }
 .airtable-webhook-create { margin-bottom:8px; }
 .airtable-webhook-create > label { flex-basis:calc(50% - 8px); }
 .airtable-delivery-log { border-top:1px solid var(--at-line); padding-top:7px; }
 .airtable-delivery-log h4 { justify-content:space-between; }
 .airtable-delivery-log h4 button { border:0; background:transparent; }
-.airtable-delivery-log article { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; border-bottom:1px solid var(--at-line); padding:6px 0; font-size:10px; }
+.airtable-delivery-log article { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; border-bottom:1px solid var(--at-line); padding:6px 0; font-size: 12px; }
 .airtable-delivery-log article small { flex:1 1 100%; color:var(--at-muted); }
 @media (max-width:720px) { .airtable-api-docs-body { grid-template-columns:1fr; }.airtable-api-docs-body > section:first-child { grid-column:auto; } }
 
-/* Step 2 workspace tokens and compact controls */
+/* Shared token aliases for the workspace. */
 .airtable-app {
-  --at-bg: var(--ui-color-bg);
-  --at-surface: var(--ui-color-surface);
-  --at-card: var(--ui-color-raised);
-  --at-line: var(--ui-color-border);
-  --at-text: var(--ui-color-text);
-  --at-muted: var(--ui-color-muted);
-  --at-accent: var(--ui-color-accent);
-  color-scheme: dark;
-  font-family: var(--ui-font-family);
-  font-size: var(--ui-font-13);
-}
-.airtable-app:not(.dark) {
-  --ui-color-bg: #f5f7fb;
-  --ui-color-surface: #ffffff;
-  --ui-color-raised: #edf1f7;
-  --ui-color-border: #d8e0eb;
-  --ui-color-text: #17233a;
-  --ui-color-muted: #64748b;
-  --ui-color-accent: #007f9f;
-  --ui-color-on-accent: #070b16;
-  color-scheme: light;
+  --at-bg: var(--bg);
+  --at-surface: var(--surface);
+  --at-card: var(--card);
+  --at-raised: var(--card);
+  --at-line: var(--line);
+  --at-text: var(--text);
+  --at-muted: var(--muted);
+  --at-accent: var(--accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
 }
 .airtable-app,
 .airtable-app *,
@@ -957,7 +956,6 @@
 .airtable-view-toolbar .ui-icon-button svg { width: 16px; height: 16px; stroke-width: 1.75; flex: 0 0 16px; }
 .airtable-toolbar-popover-wrap { display: flex; flex: 0 0 auto; align-items: center; }
 .airtable-view-toggle { height: 32px; }
-.airtable-view-actions .airtable-toolbar-popover-wrap > .airtable-toolbar-popover { top: 36px; }
 .airtable-view-actions .ui-menu-content { z-index: 80; }
 .airtable-search-control {
   width: 32px;
@@ -967,7 +965,6 @@
   align-items: center;
   gap: 4px;
   overflow: hidden;
-  transition: width 160ms ease;
 }
 .airtable-search-control.expanded { width: clamp(180px, 22vw, 260px); }
 .airtable-search-control .ui-search.airtable-search {
@@ -988,7 +985,7 @@
 .airtable-views-panel > button:not(.airtable-new-view) { height: 32px; min-height: 32px; flex: 0 0 32px; border-radius: 6px; font-size: var(--ui-font-13); }
 .airtable-views-panel .airtable-new-view { width: 100%; height: 32px; min-height: 32px; justify-content: flex-start; border-bottom: 1px solid var(--at-line); border-radius: 6px; margin-bottom: 4px; }
 .airtable-view-create-menu { min-width: 200px; gap: 2px; }
-.airtable-view-create-menu > button { min-height: 32px; display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--at-text); padding: 0 8px; text-align: right; font-size: var(--ui-font-13); }
+.airtable-view-create-menu > button { min-height: 32px; display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; background: transparent; color: var(--at-text); padding: 0 8px; text-align: start; font-size: var(--ui-font-13); }
 .airtable-view-create-menu > button:hover { background: var(--ui-color-raised); }
 .airtable-grid-row { grid-template-columns: 40px repeat(8, 150px) 40px; }
 .airtable-grid-header { min-height: 40px; }
@@ -996,20 +993,20 @@
 .airtable-grid-header > :first-child,
 .airtable-grid-row > :first-child {
   position: sticky;
-  right: 0;
+  inset-inline-start: 0;
   z-index: 4;
   background: var(--at-surface);
 }
 .airtable-grid-header > :first-child { z-index: 5; justify-content: center; }
 .airtable-grid-header > :nth-child(n + 2):not(:last-child) {
   position: relative;
-  right: auto;
+  inset-inline-start: auto;
   z-index: auto;
   background: var(--at-surface);
 }
 .airtable-row-controls {
   position: sticky;
-  right: 0;
+  inset-inline-start: 0;
   z-index: 4;
   display: flex;
   width: 40px;
@@ -1018,7 +1015,7 @@
   gap: 2px;
   overflow: hidden;
   background: var(--at-surface);
-  border-left: 1px solid var(--at-line);
+  border-inline-end: 1px solid var(--at-line);
 }
 .airtable-row-number { position: static; display: grid; width: 100%; place-items: center; color: var(--at-muted); font-size: var(--ui-font-12); }
 .airtable-row-controls .airtable-row-checkbox,
@@ -1138,7 +1135,7 @@
 .airtable-field-groups::-webkit-scrollbar-thumb { border:1px solid transparent; border-radius:6px; background:var(--at-line); background-clip:padding-box; }
 .airtable-field-groups section { display:flex; flex-direction:column; gap:2px; }
 .airtable-field-groups h3 { margin:0; padding:4px 6px; color:var(--at-muted); font-size:var(--ui-font-12); font-weight:500; }
-.airtable-field-type-option { min-height:32px; display:flex; align-items:center; gap:8px; border:0; border-radius:6px; background:transparent; color:var(--at-text); padding:0 8px; text-align:right; font-size:var(--ui-font-13); cursor:pointer; }
+.airtable-field-type-option { min-height:32px; display:flex; align-items:center; gap:8px; border:0; border-radius:6px; background:transparent; color:var(--at-text); padding:0 8px; text-align: start; font-size:var(--ui-font-13); cursor:pointer; }
 .airtable-field-type-option svg { flex:0 0 16px; color:var(--at-muted); }
 .airtable-field-type-option:hover:not(:disabled),
 .airtable-field-type-option[aria-pressed='true'] { background:color-mix(in srgb,var(--at-accent) 10%,transparent); color:var(--at-text); }
@@ -1158,7 +1155,7 @@
 .airtable-field-selected-type > .ui-button { min-height:32px; padding-inline:8px; font-size:var(--ui-font-12); }
 .airtable-field-config .airtable-field-checkbox { min-height:32px; display:flex; flex-direction:row; align-items:center; gap:8px; color:var(--at-text); font-size:var(--ui-font-13); }
 .airtable-field-checkbox input[type='checkbox'] { width:16px; height:16px; margin:0; accent-color:var(--at-accent); }
-.airtable-field-advanced-toggle { min-height:32px; display:flex; align-items:center; gap:6px; border:0; border-top:1px solid var(--at-line); background:transparent; color:var(--at-text); padding:4px 0; text-align:right; font-size:var(--ui-font-13); }
+.airtable-field-advanced-toggle { min-height:32px; display:flex; align-items:center; gap:6px; border:0; border-top:1px solid var(--at-line); background:transparent; color:var(--at-text); padding:4px 0; text-align: start; font-size:var(--ui-font-13); }
 .airtable-field-advanced-toggle[aria-expanded='true'] svg { transform:rotate(180deg); }
 .airtable-field-advanced { display:flex; flex-direction:column; gap:8px; padding:4px 0; }
 .airtable-field-editor-footer { min-height:48px; display:flex; align-items:center; gap:8px; border-top:1px solid var(--at-line); padding:8px; }
@@ -1177,6 +1174,8 @@
   --at-text: var(--ui-color-text);
   --at-muted: var(--ui-color-muted);
   --at-accent: var(--ui-color-accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
   color: var(--at-text);
 }
 .ui-dialog-content.airtable-api-docs-dialog {
@@ -1187,6 +1186,8 @@
   --at-text: var(--ui-color-text);
   --at-muted: var(--ui-color-muted);
   --at-accent: var(--ui-color-accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
   width: min(940px, calc(100vw - 28px));
   max-height: calc(100dvh - 32px);
   display: flex;
@@ -1233,7 +1234,7 @@
   background: transparent;
   color: var(--at-text);
   padding: 0 8px;
-  text-align: right;
+  text-align: start;
   font-size: var(--ui-font-13);
 }
 .ui-popover-content.airtable-toolbar-popover button:hover:not(:disabled) {
@@ -1254,8 +1255,8 @@
 }
 .ui-dialog-content.airtable-record-dialog {
   top: 0 !important;
-  right: 0 !important;
-  left: auto !important;
+  inset-inline-start: 0 !important;
+  inset-inline-end: auto !important;
   width: min(560px, 100vw);
   height: 100dvh;
   max-height: 100dvh;
@@ -1359,7 +1360,7 @@
   background: transparent;
   color: var(--at-text);
   padding: 0 8px;
-  text-align: right;
+  text-align: start;
   font-size: var(--ui-font-13);
 }
 .ui-popover-content.airtable-view-create-menu > button:hover {
@@ -1371,7 +1372,7 @@
   border-radius: 10px;
   background: var(--ui-color-surface);
   color: var(--ui-color-text);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--ui-color-bg) 28%, transparent);
+  box-shadow: var(--shadow-pop);
 }
 .airtable-view-toolbar .ui-menu-content {
   font-size: var(--ui-font-13);
@@ -1379,3 +1380,1337 @@
 .airtable-automation-tabs { width: max-content; max-width: 100%; margin-bottom: 14px; }
 .airtable-automation-tabs .ui-tabs-list { max-width: 100%; overflow-x: auto; border: 1px solid var(--at-line); background: var(--at-card); }
 .airtable-automation-tabs .ui-tabs-trigger[data-state='active'] { background: var(--at-accent); color: var(--ui-color-on-accent); }
+
+.airtable-app,
+.airtable-app *,
+.airtable-app *::before,
+.airtable-app *::after {
+  box-sizing: border-box;
+}
+
+.airtable-app {
+  color-scheme: dark;
+  scrollbar-color: rgba(140, 154, 184, .28) transparent;
+}
+
+.airtable-app:not(.dark) {
+  color-scheme: light;
+  scrollbar-color: rgba(15, 23, 42, .22) transparent;
+}
+
+.airtable-app *,
+.airtable-app button,
+.airtable-app input,
+.airtable-app select,
+.airtable-app textarea {
+  font-family: var(--ui-font-family);
+}
+
+.airtable-app svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: inherit;
+  stroke-width: 1.75;
+}
+
+.airtable-app :is(.airtable-row-controls, .airtable-row-actions, .airtable-table-menu, .airtable-field-type-option, .airtable-grid-header) svg {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+}
+
+.airtable-app :is(button, input, select, textarea) {
+  font-size: var(--ui-font-13);
+  font-weight: 400;
+}
+
+.airtable-app :is(h1, h2, h3, h4, strong, th) {
+  font-weight: 600;
+}
+
+.airtable-app :is(button, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.airtable-app :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 154, 184, .28) transparent;
+}
+
+.airtable-app:not(.dark) :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover) {
+  scrollbar-color: rgba(15, 23, 42, .22) transparent;
+}
+
+.airtable-app :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.airtable-app :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover)::-webkit-scrollbar-track,
+.airtable-app :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.airtable-app :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgba(140, 154, 184, .28);
+  background-clip: padding-box;
+}
+
+.airtable-app:not(.dark) :is(.airtable-grid-wrap, .airtable-assistant-thread, .airtable-views-panel, .airtable-field-groups, .airtable-field-config, .airtable-toolbar-popover)::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, .22);
+  background-clip: padding-box;
+}
+
+.airtable-workspace {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+
+.airtable-body,
+.airtable-tab-panel,
+.airtable-data {
+  min-width: 0;
+  min-height: 0;
+}
+
+.airtable-body {
+  height: auto;
+  flex: 1 1 0;
+}
+
+.airtable-data {
+  overflow: hidden;
+}
+
+.airtable-topbar {
+  height: 48px;
+  min-height: 48px;
+  flex: 0 0 48px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  background: var(--bg);
+  padding-inline: 12px;
+}
+
+.airtable-brand,
+.airtable-top-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.airtable-brand {
+  justify-self: start;
+}
+
+.airtable-logo {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--ui-color-on-accent);
+  padding: 0;
+}
+
+.airtable-logo svg {
+  width: 16px;
+  height: 16px;
+}
+
+.airtable-product-name {
+  color: var(--text);
+  font-size: var(--ui-font-14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.airtable-base-name {
+  height: 28px;
+  max-width: 180px;
+  overflow: hidden;
+  border-radius: 6px;
+  padding-inline: 8px;
+  font-size: var(--ui-font-13);
+  font-weight: 500;
+}
+
+.airtable-base-name:hover {
+  background: var(--hover);
+}
+
+.airtable-topbar > nav.airtable-tabs {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  min-width: 0;
+}
+
+.airtable-topbar .airtable-tabs > div {
+  height: 48px;
+  display: flex;
+  align-items: center;
+}
+
+.airtable-topbar .airtable-tabs .ui-tabs-list {
+  height: 48px;
+  align-items: center;
+  gap: 2px;
+}
+
+.airtable-topbar .airtable-tabs .ui-tabs-trigger {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 6px;
+  color: var(--muted);
+  padding-inline: 10px;
+  font-size: var(--ui-font-13);
+  font-weight: 500;
+}
+
+.airtable-topbar .airtable-tabs .ui-tabs-trigger[data-state='active'] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.airtable-top-actions {
+  justify-self: end;
+  gap: 4px;
+}
+
+.airtable-save {
+  display: none;
+}
+
+.airtable-top-actions .ui-icon-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  flex-basis: 28px;
+}
+
+.airtable-top-actions .airtable-assistant,
+.airtable-top-actions .airtable-share {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  border-radius: 6px;
+  padding-inline: 10px;
+  font-size: var(--ui-font-13);
+  font-weight: 500;
+}
+
+.airtable-top-actions .airtable-assistant {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.airtable-top-actions .airtable-assistant.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.airtable-top-actions .airtable-share {
+  border: 0;
+  background: var(--accent);
+  color: var(--ui-color-on-accent);
+}
+
+.airtable-body {
+  height: calc(100dvh - 48px);
+}
+
+.airtable-data > .airtable-table-tabs {
+  height: 36px;
+  min-height: 36px;
+  flex: 0 0 36px;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.airtable-table-list {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-inline: 8px;
+  scrollbar-width: none;
+}
+
+.airtable-table-list::-webkit-scrollbar {
+  display: none;
+}
+
+.airtable-table-tab {
+  height: 28px;
+  flex: 0 0 auto;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding-inline: 2px;
+}
+
+.airtable-table-tab:has(button.active) {
+  background: var(--active);
+}
+
+.airtable-table-tab > button {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  padding-inline: 9px;
+  font-size: var(--ui-font-13);
+  font-weight: 500;
+}
+
+.airtable-table-tab > button.active {
+  color: var(--text);
+}
+
+.airtable-table-menu {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+.airtable-add-table-wrap {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.airtable-add-table.ui-icon-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+}
+
+.airtable-data > .airtable-view-toolbar {
+  height: 40px;
+  min-height: 40px;
+  flex: 0 0 40px;
+  gap: 8px;
+  overflow: visible;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  background: var(--bg);
+  padding-inline: 8px;
+}
+
+.airtable-view-left,
+.airtable-view-actions {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.airtable-view-left {
+  flex: 0 0 auto;
+}
+
+.airtable-view-actions {
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.airtable-view-toolbar .ui-icon-button,
+.airtable-view-toolbar .ui-toolbar-button {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  border-radius: 6px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-view-toolbar .ui-icon-button {
+  width: 28px;
+  min-width: 28px;
+  flex-basis: 28px;
+}
+
+.airtable-view-toolbar .ui-toolbar-button {
+  padding-inline: 8px;
+}
+
+.airtable-view-toolbar .ui-toolbar-button[data-active='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.airtable-view-toolbar .ui-icon-button svg,
+.airtable-view-toolbar .ui-toolbar-button svg {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.airtable-search-control {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.airtable-search-control.expanded {
+  width: 260px;
+  min-width: 260px;
+}
+
+.airtable-search-control .ui-search {
+  width: 200px;
+  min-width: 200px;
+  height: 28px;
+  flex: 1 1 auto;
+  padding-inline: 8px;
+}
+
+.airtable-search-control:not(.expanded) .ui-search,
+.airtable-search-control:not(.expanded) > .ui-icon-button:not(:first-child) {
+  display: none;
+}
+
+.airtable-search-control:not(.expanded) > .ui-icon-button {
+  width: 28px;
+  min-width: 28px;
+}
+
+.airtable-search-control.expanded .ui-icon-button {
+  width: 28px;
+  min-width: 28px;
+}
+
+.airtable-search-control small {
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.airtable-view-toolbar .ui-menu-content {
+  font-size: var(--ui-font-13);
+}
+
+.airtable-data .airtable-grid-layout {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.airtable-data .airtable-grid-layout.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.airtable-views-panel {
+  width: 200px;
+  min-width: 200px;
+  gap: 4px;
+  overflow: auto;
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  background: var(--bg);
+  padding: 8px;
+}
+
+.airtable-views-panel > button:not(.airtable-new-view) {
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  padding-inline: 8px;
+  text-align: start;
+  font-size: var(--ui-font-13);
+  font-weight: 400;
+}
+
+.airtable-views-panel > button:not(.airtable-new-view).active {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.airtable-views-panel .airtable-new-view {
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  justify-content: flex-start;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  margin-block-end: 4px;
+  padding-inline: 8px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-grid-wrap {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+  padding-block-end: 0;
+  direction: ltr;
+}
+
+.airtable-grid {
+  width: 100%;
+  min-width: max-content;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  direction: rtl;
+  background: var(--bg);
+}
+
+.airtable-grid-row {
+  min-height: 36px;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ui-font-13);
+}
+
+.airtable-grid-header {
+  min-height: 32px;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 6;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+  font-weight: 500;
+}
+
+.airtable-grid-row > :not(:last-child) {
+  border-inline-end: 1px solid var(--line-soft);
+}
+
+.airtable-grid-row > * {
+  min-width: 0;
+  border-block-end: 1px solid var(--line-soft);
+}
+
+.airtable-grid-header > div {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: var(--surface);
+  padding-inline: 8px;
+}
+
+.airtable-grid-header > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 8;
+  justify-content: center;
+  padding: 0;
+}
+
+.airtable-grid-header > :nth-child(2) {
+  position: sticky;
+  inset-inline-start: 40px;
+  z-index: 7;
+  background: var(--surface);
+}
+
+.airtable-grid-header > div > span {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.airtable-grid-header > div:hover > span {
+  color: var(--text);
+}
+
+.airtable-grid-header > div > span svg {
+  opacity: .7;
+}
+
+.airtable-grid-header > div > button {
+  opacity: 0;
+  color: var(--muted);
+}
+
+.airtable-grid-header > div:hover > button,
+.airtable-grid-header > div:focus-within > button {
+  opacity: 1;
+}
+
+.airtable-grid-row:not(.airtable-grid-header) {
+  min-height: 36px;
+  background: transparent;
+}
+
+.airtable-grid-row:not(.airtable-grid-header):hover {
+  background: var(--hover);
+}
+
+.airtable-grid-row.selected-row,
+.airtable-grid-row.selected-row:hover {
+  background: var(--accent-soft);
+}
+
+.airtable-grid-row:not(.airtable-grid-header) > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+
+.airtable-grid-row:not(.airtable-grid-header) > :nth-child(2) {
+  position: sticky;
+  inset-inline-start: 40px;
+  z-index: 4;
+  background: var(--bg);
+}
+
+.airtable-grid-row:not(.airtable-grid-header):hover > :first-child,
+.airtable-grid-row:not(.airtable-grid-header):hover > :nth-child(2) {
+  background: var(--hover);
+}
+
+.airtable-grid-row.selected-row > :first-child,
+.airtable-grid-row.selected-row > :nth-child(2) {
+  background: var(--accent-soft);
+}
+
+.airtable-row-controls {
+  width: 40px;
+  min-width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--line-soft);
+}
+
+.airtable-row-number {
+  width: 100%;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.airtable-row-controls .airtable-row-checkbox {
+  accent-color: var(--accent);
+  border: 0;
+}
+
+.airtable-row-controls .airtable-expand {
+  width: 20px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.airtable-grid-row.airtable-add-row {
+  min-height: 32px;
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.airtable-grid-row.airtable-add-row > button {
+  height: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding-inline: 12px;
+  text-align: start;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-grid-empty {
+  min-height: 220px;
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  padding: 16px;
+}
+
+.airtable-grid-empty .ui-empty-state {
+  width: min(420px, 100%);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.airtable-grid-empty .ui-empty-state-icon {
+  background: var(--surface);
+}
+
+.airtable-grid-empty .ui-empty-state h3 {
+  color: var(--text);
+  font-size: var(--ui-font-14);
+}
+
+.airtable-grid-empty .ui-empty-state p {
+  color: var(--muted);
+  font-size: var(--ui-font-13);
+}
+
+.airtable-grid-empty .ui-button-primary {
+  height: 32px;
+  min-height: 32px;
+}
+
+.airtable-grid-row .airtable-cell {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.airtable-grid-row .airtable-cell-editor {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.airtable-grid-row .airtable-cell-editor input,
+.airtable-grid-row .airtable-cell-editor textarea,
+.airtable-grid-row .airtable-cell-editor select {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  padding-inline: 8px;
+  text-align: start;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-grid-row .airtable-cell-editor :is(input, textarea, select):focus {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.airtable-grid-row input[type='number'],
+.airtable-grid-row input[type='date'],
+.airtable-grid-row input[type='datetime-local'],
+.airtable-ltr {
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  unicode-bidi: isolate;
+}
+
+.airtable-grid-row input[type='number'],
+.airtable-grid-row input[type='date'],
+.airtable-grid-row input[type='datetime-local'] {
+  min-height: 36px;
+}
+
+.airtable-grid-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+}
+
+.airtable-summary-row {
+  min-height: 32px;
+  background: var(--surface);
+  border-block-start: 1px solid var(--line);
+}
+
+.airtable-summary-row > :not(:last-child) {
+  border-inline-end: 1px solid var(--line-soft);
+}
+
+.airtable-summary-row > * {
+  border: 0;
+  border-block-end: 0;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-summary-row select {
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-bottom-actions,
+.airtable-floating-add {
+  display: none !important;
+}
+
+.airtable-field-popover.ui-popover-content {
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: min(480px, calc(100dvh - 24px), var(--radix-popover-content-available-height, calc(100dvh - 24px)));
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  padding: 0;
+}
+
+.airtable-field-editor {
+  min-height: 0;
+  color: var(--text);
+}
+
+.airtable-field-editor-header {
+  height: 44px;
+  min-height: 44px;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  padding-inline: 8px;
+}
+
+.airtable-field-editor-header strong {
+  color: var(--text);
+  font-size: var(--ui-font-14);
+  font-weight: 600;
+}
+
+.airtable-field-editor-header .ui-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+}
+
+.airtable-field-picker,
+.airtable-field-config {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.airtable-field-picker {
+  gap: 8px;
+  padding: 8px;
+}
+
+.airtable-field-picker > .ui-search {
+  height: 32px;
+  min-height: 32px;
+  flex-basis: 32px;
+}
+
+.airtable-field-groups {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(140, 154, 184, .28) transparent;
+}
+
+.airtable-field-groups section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.airtable-field-groups h3 {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+  font-weight: 500;
+}
+
+.airtable-field-type-option {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  padding-inline: 8px;
+  text-align: start;
+  font-size: var(--ui-font-13);
+  cursor: pointer;
+}
+
+.airtable-field-type-option:hover:not(:disabled),
+.airtable-field-type-option[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
+.airtable-field-type-option[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+
+.airtable-field-config {
+  gap: 8px;
+  padding: 8px;
+}
+
+.airtable-field-config > label,
+.airtable-field-advanced > label {
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-field-config input:not([type='checkbox']):not([type='color']),
+.airtable-field-config select,
+.airtable-field-advanced input:not([type='checkbox']),
+.airtable-field-advanced select {
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  padding-inline: 10px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-field-selected-type {
+  min-height: 32px;
+  color: var(--muted);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-field-selected-type > span {
+  color: var(--text);
+  font-size: var(--ui-font-13);
+}
+
+.airtable-field-advanced-toggle {
+  min-height: 32px;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  color: var(--text);
+  padding-inline: 0;
+  text-align: start;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-field-editor-footer {
+  min-height: 52px;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+  padding: 10px 8px;
+}
+
+.airtable-field-editor-footer .ui-button {
+  height: 32px;
+  min-height: 32px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-field-editor-footer .airtable-primary {
+  margin-inline-start: auto;
+}
+
+.ui-popover-content,
+.ui-menu-content,
+.ui-dialog-content,
+.airtable-header-popover,
+.airtable-table-popover,
+.airtable-toolbar-popover,
+.airtable-view-create-menu {
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+
+.ui-popover-content.airtable-toolbar-popover,
+.ui-popover-content.airtable-view-create-menu {
+  padding: 6px;
+}
+
+.airtable-toolbar-popover button,
+.airtable-table-popover button,
+.airtable-header-popover button,
+.ui-popover-content.airtable-toolbar-popover button,
+.ui-popover-content.airtable-view-create-menu > button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  padding-inline: 8px;
+  text-align: start;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-toolbar-popover button:hover:not(:disabled),
+.airtable-table-popover button:hover:not(:disabled),
+.airtable-header-popover button:hover:not(:disabled),
+.ui-menu-item[data-highlighted],
+.ui-popover-content.airtable-toolbar-popover button:hover:not(:disabled),
+.ui-popover-content.airtable-view-create-menu > button:hover {
+  background: var(--hover);
+}
+
+.ui-popover-content.airtable-toolbar-popover button:disabled,
+.airtable-header-popover button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.airtable-field-popover.ui-popover-content,
+.airtable-toolbar-popover.ui-popover-content,
+.airtable-view-create-menu.ui-popover-content {
+  --at-bg: var(--bg);
+  --at-surface: var(--surface);
+  --at-card: var(--card);
+  --at-line: var(--line);
+  --at-text: var(--text);
+  --at-muted: var(--muted);
+  --at-accent: var(--accent);
+  --at-accent-soft: var(--accent-soft);
+  --at-accent-line: var(--accent-line);
+}
+
+.ui-dialog-content.airtable-record-dialog {
+  inset-block: 0;
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+  width: min(560px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  transform: none;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  padding: 12px;
+}
+
+.airtable-record-modal,
+.ui-dialog-content.airtable-api-docs-dialog,
+.airtable-base-home {
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.airtable-assistant-drawer {
+  position: fixed;
+  inset-block: 48px 0;
+  inset-inline-end: 0;
+  z-index: 30;
+  width: min(360px, calc(100vw - 16px));
+  min-width: 0;
+  height: auto;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-drawer);
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-13);
+}
+
+.airtable-assistant-drawer header {
+  height: 48px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  padding-inline: 12px;
+}
+
+.airtable-assistant-drawer header strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: var(--ui-font-14);
+  font-weight: 600;
+}
+
+.airtable-assistant-drawer header .ui-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+}
+
+.airtable-assistant-thread {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  gap: 8px;
+  padding: 12px;
+}
+
+.airtable-assistant-message,
+.airtable-assistant-result {
+  max-width: 88%;
+  border: 0;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  padding: 8px 12px;
+  font-size: var(--ui-font-13);
+  line-height: 1.55;
+}
+
+.airtable-assistant-result {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+
+.airtable-omni-preview,
+.airtable-omni-undo {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+}
+
+.airtable-omni-preview > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.airtable-omni-preview > div > button,
+.airtable-assistant-composer > button {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 6px;
+}
+
+.airtable-assistant-composer {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+  padding: 8px 12px;
+}
+
+.airtable-assistant-composer input {
+  min-width: 0;
+  height: 40px;
+  flex: 1 1 auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  padding-inline: 10px;
+  font-size: var(--ui-font-13);
+}
+
+.airtable-assistant-composer .airtable-assistant-send {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--ui-color-on-accent);
+}
+
+.airtable-ltr,
+.airtable-app [dir='ltr'] {
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  unicode-bidi: isolate;
+}
+
+.airtable-status-pill,
+.airtable-status-pill.blue,
+.airtable-status-pill.cyan,
+.airtable-status-pill.violet,
+.airtable-status-pill.green,
+.airtable-status-pill.amber {
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  padding: 2px 8px;
+  font-size: var(--ui-font-12);
+  font-weight: 500;
+}
+
+.airtable-integration .status-dot.connected {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.airtable-internal-note {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--ui-font-12);
+}
+
+.airtable-empty-table .ui-empty-state,
+.airtable-simple-tab > .ui-empty-state,
+.airtable-interface-canvas > .ui-empty-state,
+.airtable-interface-page > .ui-empty-state {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.airtable-simple-tab,
+.airtable-interface-page,
+.airtable-form-builder {
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-13);
+}
+
+.airtable-modal-backdrop {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: none;
+}
+
+.airtable-view-toolbar .ui-menu-content,
+.ui-menu-content {
+  border: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+@media (max-width: 1099px) {
+  .airtable-view-toolbar .ui-toolbar-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .airtable-view-toolbar .ui-toolbar-button {
+    width: 28px;
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .airtable-topbar {
+    height: 48px !important;
+    min-height: 48px !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 8px;
+  }
+
+  .airtable-product-name {
+    display: none;
+  }
+
+  .airtable-topbar > nav.airtable-tabs {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    display: none;
+  }
+
+  .airtable-top-actions {
+    gap: 2px;
+  }
+
+  .airtable-top-actions .airtable-assistant,
+  .airtable-top-actions .airtable-share {
+    padding-inline: 6px;
+  }
+
+  .airtable-data .airtable-grid-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .airtable-views-panel {
+    display: none;
+  }
+
+  .airtable-workspace.with-assistant .airtable-body {
+    display: flex;
+  }
+
+  .airtable-assistant-drawer,
+  .airtable-workspace.with-assistant .airtable-assistant-drawer {
+    position: fixed;
+    inset-block: 48px 0;
+    inset-inline-start: 8px;
+    inset-inline-end: 8px;
+    z-index: 30;
+    width: auto;
+    height: auto;
+    flex: 0 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .airtable-search-control {
+    transition: width var(--t);
+  }
+}

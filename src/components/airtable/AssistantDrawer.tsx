@@ -138,24 +138,24 @@ export function AssistantDrawer({ onClose, system, baseId, snapshot, storeContex
   }
 
   return <aside className="airtable-assistant-drawer" aria-label="المساعد الشخصي">
-    <header><strong><Sparkles size={15} /> Omni</strong><button type="button" onClick={onClose} aria-label="إغلاق المساعد"><X size={15} /></button></header>
+    <header><strong><Sparkles size={16} strokeWidth={1.75} aria-hidden="true" /> Omni</strong><button className="ui-icon-button" type="button" onClick={onClose} aria-label="إغلاق المساعد"><X size={16} strokeWidth={1.75} aria-hidden="true" /></button></header>
     <div className="airtable-assistant-thread" aria-live="polite">
       <p className="airtable-assistant-message">اطلب إنشاء جدول أو حقول أو عرض. سأعرض خطة التغيير قبل تطبيقها.</p>
       {result && <p className="airtable-assistant-result">{result}</p>}
       {plan && <section className="airtable-omni-preview" aria-label="معاينة التغييرات">
         <h3>معاينة قبل التطبيق</h3>
         <ol>{plan.operations.map((operation, index) => <li key={`${operation.type}-${index}`}>{operationLabel(operation)}</li>)}</ol>
-        <div><button type="button" disabled={busy} onClick={() => void apply()}><Check size={14} /> تطبيق</button>
+        <div><button className="ui-button ui-button-primary" type="button" disabled={busy} onClick={() => void apply()}><Check size={14} strokeWidth={1.75} aria-hidden="true" /> تطبيق</button>
           <button type="button" disabled={busy} onClick={() => setPlan(null)}>إلغاء</button></div>
       </section>}
       {undoBatch && <button className="airtable-omni-undo" type="button" disabled={busy} onClick={() => void undo()}>
-        <Undo2 size={14} /> تراجع عن دفعة Omni
+        <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" /> تراجع عن دفعة Omni
       </button>}
     </div>
     <form className="airtable-assistant-composer" onSubmit={(event) => void send(event)}>
       <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="اكتب طلبك بالعربية أو الإنجليزية" aria-label="طلب إلى Omni" />
-      <button type="submit" disabled={!input.trim() || busy} aria-label="إنشاء معاينة">
-        {busy ? <LoaderCircle size={15} className="airtable-spinner" /> : <ArrowUp size={15} />}
+      <button className="ui-icon-button ui-button-primary airtable-assistant-send" type="submit" disabled={!input.trim() || busy} aria-label="إنشاء معاينة">
+        {busy ? <LoaderCircle size={16} strokeWidth={1.75} className="airtable-spinner" aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" />}
       </button>
     </form>
   </aside>

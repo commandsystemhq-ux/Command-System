@@ -658,7 +658,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
   const visibleFields = fields.filter((field) => field.id === primaryFieldId || !hiddenFields.has(field.id))
   const pinnedOffset = (fieldId: string) => {
     const index = visibleFields.findIndex((field) => field.id === fieldId)
-    return 40 + visibleFields.slice(0, index).filter((field) => pinnedFields.has(field.id))
+    return 40 + visibleFields.slice(0, index).filter((field) => field.id === primaryFieldId || pinnedFields.has(field.id))
       .reduce((total, field) => total + field.width, 0)
   }
   const visibleRows = useMemo(() => {
@@ -2106,7 +2106,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                         return next
                       })
                       setDraggedField(null)
-                    }} style={{ width: field.width, position: 'relative', ...(pinnedFields.has(field.id) ? { position: 'sticky', right: pinnedOffset(field.id), zIndex: 2 } : {}) }}>
+                    }} style={{ width: field.width, position: 'relative', ...((pinnedFields.has(field.id) || field.id === primaryFieldId) ? { position: 'sticky', insetInlineStart: pinnedOffset(field.id), zIndex: 2 } : {}) }}>
                       <span title={field.description || (field.id === primaryFieldId ? 'الحقل الأساسي لا يمكن إخفاؤه أو حذفه أو نقله.' : undefined)}><FieldIcon size={16} strokeWidth={1.75} aria-hidden="true" /> {field.name}{field.id === primaryFieldId && <small aria-label="حقل أساسي"><Star size={10} /></small>}</span>
                       <Menu
                         trigger={<IconButton icon={ChevronDown} label={`قائمة الحقل ${field.name}`} />}
@@ -2333,7 +2333,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                           role="cell"
                           key={field.id}
                           className={selectedCell?.rowId === row.id && selectedCell.fieldId === field.id ? 'airtable-cell selected-cell' : 'airtable-cell'}
-                          style={{ width: field.width, ...(pinnedFields.has(field.id) ? { position: 'sticky', right: pinnedOffset(field.id), zIndex: 1, background: 'var(--at-bg)' } : {}) }}
+                          style={{ width: field.width, ...((pinnedFields.has(field.id) || field.id === primaryFieldId) ? { position: 'sticky', insetInlineStart: pinnedOffset(field.id), zIndex: 1, background: 'inherit' } : {}) }}
                           onClick={() => setSelectedCell({ rowId: row.id, fieldId: field.id })}
                         >
                           {['single_line_text', 'number', 'phone', 'currency', 'percent', 'date_time', 'email', 'url', 'duration', 'barcode'].includes(field.type) ? (
@@ -2384,10 +2384,18 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                       </div>
                     </div>
                   })())}
+                {rows.length === 0 && <div className="airtable-grid-empty">
+                  <EmptyState
+                    title="لا توجد سجلات بعد"
+                    description="أضف أول سجل للبدء في استخدام هذا الجدول."
+                    icon={Rows3}
+                    action={<Button variant="primary" className="airtable-primary" onClick={() => void addRow()}>إضافة أول سجل</Button>}
+                  />
+                </div>}
                 <div className="airtable-grid-row airtable-add-row">
                   <button type="button" onClick={() => void addRow()}><Plus size={14} /> إضافة صف</button>
                 </div>
-                <div className="airtable-summary-row" style={{ gridTemplateColumns: `118px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 42px` }}>
+                <div className="airtable-summary-row" style={{ gridTemplateColumns: `40px ${visibleFields.map((field) => `${field.width}px`).join(' ')} 40px` }}>
                   <div>الإجماليات</div>
                   {visibleFields.map((field) => (
                     <div key={field.id} className="airtable-summary-cell">
@@ -2501,7 +2509,7 @@ export function DataGridView({ system, tables, setTables, baseId = 'base-default
                   <div className="airtable-map-canvas" aria-label="خريطة السجلات">
                     {located.map(({ row, coordinates }, index) => (
                       <button type="button" key={row.id} onClick={() => setExpandedRow(row)}
-                        style={{ left: `${50 + ((coordinates.longitude + 180) / 360 - 0.5) * 70}%`, top: `${50 - ((coordinates.latitude + 90) / 180 - 0.5) * 70}%` }}>
+                        style={{ insetInlineEnd: `${50 + ((coordinates.longitude + 180) / 360 - 0.5) * 70}%`, top: `${50 - ((coordinates.latitude + 90) / 180 - 0.5) * 70}%` }}>
                         {String(row.name ?? `سجل ${index + 1}`)}
                       </button>
                     ))}
